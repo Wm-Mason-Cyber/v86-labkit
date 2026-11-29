@@ -1,0 +1,50 @@
+# ---- labkit build outputs (rebuilt by ./labkit.sh build or CI) --------------
+/build/
+/dist/
+# exported root filesystems, snapshots and packed archives anywhere else
+*.tar
+*.tar.gz
+*.tgz
+*.bin.zst
+*.state
+
+# ---- local configuration and secrets ---------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+# Claude / editor-local settings
+.claude/settings.local.json
+
+# ---- Node / Python tooling (only ever run inside the toolchain container) --
+node_modules/
+npm-debug.log*
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---- editors ----------------------------------------------------------------
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+\#*\#
+.#*
+
+# ---- operating systems ------------------------------------------------------
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+.directory
+
+# ---- logs and scratch -------------------------------------------------------
+*.log
+/tmp/
+/scratch/
