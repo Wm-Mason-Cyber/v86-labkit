@@ -1,0 +1,5 @@
+You're logged in to a real Linux computer, running inside this browser tab.
+Nothing you do here can break anything: Reset lab puts it back the way it was.
+
+  Goal: find the hidden note, then get into /srv/vault.
+  Start: cat README.txt

@@ -1,0 +1,6 @@
+Nice. Files whose names start with a dot are hidden from plain `ls`.
+
+You are logged in as `student`, who is not allowed to use sudo.
+There is another account, `ta`, who is. Lab passwords follow a pattern:
+the username plus "pass". So ta's password is tapass (and yours is studentpass).
+Try:   su - ta     then     sudo cat /srv/vault/flag.txt

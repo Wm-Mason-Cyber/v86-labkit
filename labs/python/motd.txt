@@ -1,0 +1,6 @@
+Python is installed here, but there's no IDLE: the terminal is your IDE.
+  python3            the >>> shell (like IDLE's Shell window; exit() to leave)
+  nano hello.py      the editor (like IDLE's editor window)
+  python3 hello.py   run a program (like Run Module, F5)
+
+  Start:  cat README.txt

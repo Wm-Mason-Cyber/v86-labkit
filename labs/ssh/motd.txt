@@ -1,0 +1,4 @@
+You're on `workstation`. There is another computer on this network: `server`.
+Your account on server is  sam  (password: sampass).
+
+  Start:  cat README.txt

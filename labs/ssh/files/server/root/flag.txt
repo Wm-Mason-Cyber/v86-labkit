@@ -1,0 +1,1 @@
+FLAG{ssh_and_sudo_on_another_box}

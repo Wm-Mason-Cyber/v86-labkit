@@ -1,0 +1,6 @@
+This computer reaches the internet through your browser. Try:
+  curl wttr.in                 the weather, as text (curl wttr.in/?format=3 for one line)
+  ping -c 3 google.com         something answers... but who? (see README.txt)
+
+  Run  net-check  to test every layer at once.
+  Steps and questions:  cat README.txt

@@ -1,0 +1,4 @@
+Hello from server!
+
+If you can read this, you used ssh to log in to a different machine.
+Notice the prompt: it now says  sam@server  instead of  student@workstation.

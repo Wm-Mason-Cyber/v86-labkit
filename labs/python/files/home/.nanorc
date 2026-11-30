@@ -1,0 +1,6 @@
+# nano settings for writing Python (this file is ~/.nanorc)
+set linenumbers     # tracebacks say "line 6": now you can see line 6
+set constantshow    # always show the cursor's line and column
+set tabsize 4
+set tabstospaces    # Tab inserts 4 spaces, the Python convention
+set autoindent      # new lines keep the indent of the line above
