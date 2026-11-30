@@ -1,0 +1,70 @@
+# Build every lab and publish the static site to GitHub Pages.
+#
+# One-time setup in the repository: Settings > Pages > Build and deployment >
+# Source: "GitHub Actions". After that, every push to main rebuilds and deploys.
+# Pull requests build and smoke-test, but don't deploy.
+
+name: Build labs and publish to Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; don't cancel one that's already publishing.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest   # x86_64 with Docker: builds the i386 images natively
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Build toolchain, base image, labs and site
+        # labkit.sh only needs Docker. GITHUB_REPOSITORY / GITHUB_SHA are passed
+        # through so the site footer can link back to this repo and commit.
+        run: ./labkit.sh build
+
+      - name: Smoke test every lab
+        run: ./labkit.sh check
+
+      - name: Check site size (GitHub Pages limit is 1 GB)
+        run: |
+          du -sh dist dist/flat dist/labs/*
+          size_mb=$(du -sm dist | cut -f1)
+          echo "dist is ${size_mb} MB"
+          if [ "$size_mb" -gt 950 ]; then
+            echo "::error::dist/ is ${size_mb} MB, too close to the 1 GB Pages limit"
+            exit 1
+          elif [ "$size_mb" -gt 700 ]; then
+            echo "::warning::dist/ is ${size_mb} MB (Pages limit is 1 GB)"
+          fi
+
+      - name: Upload site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write      # to publish
+      id-token: write   # to prove the deployment came from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
