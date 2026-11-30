@@ -44,7 +44,7 @@ student touches them.
 | `labs/<name>/` | One lab: a `Dockerfile` (users, sudo, files) and `lab.env` (title, RAM, terminal size) |
 | `site/` | The player page (`index.html`: lab list, terminal, Reset) and `fetch-hooks.js` (allowlist, terminal-friendly URLs). No build step, no CDN |
 | `docs/` | `LAB-AUTHORING.md`, `DECISIONS.md` |
-| `.github/workflows/pages.yml` | Build, check and publish to GitHub Pages |
+| `.github/workflows/` | `checks.yml` (quick lint on PRs) and `pages.yml` (build and publish on releases) |
 | `build/`, `dist/` | Outputs (git-ignored). Publish `dist/` |
 
 ## Writing a lab
@@ -129,20 +129,42 @@ Open the `network` lab and run `net-check` to see which layers a network allows.
 server, or `python3 -m http.server`. Each file is small; the whole site grows
 with the number of distinct files across labs, since identical files are stored once.
 
-### GitHub Pages (automatic)
+### GitHub Pages: publish by making a release
 
-`.github/workflows/pages.yml` builds everything on GitHub's runners and
-publishes `dist/` as a public site:
+Two workflows in `.github/workflows/`:
 
-1. Push the repo to GitHub (keep `labkit.sh` and `toolchain/bin/*` executable;
-   git records that).
-2. In the repo: **Settings > Pages > Build and deployment > Source: GitHub Actions**.
-3. Push to `main` (or run the workflow by hand from the **Actions** tab).
+| Workflow | Runs on | Takes | Does |
+| --- | --- | --- | --- |
+| `checks.yml` | every pull request and push to `main` | ~1 min | shellcheck, JS/Python syntax, `lab.env` parsing, actionlint |
+| `pages.yml` | a **published release** (or "Run workflow" by hand) | 15+ min | `./labkit.sh build`, `./labkit.sh check`, size check, deploy to Pages |
 
-Each run: `./labkit.sh build`, `./labkit.sh check`, a size check against Pages'
-1 GB limit, then deploy. Pull requests build and check but don't deploy. The
-footer of the published site links to the repo and the commit it was built from.
-Expect 10 to 20 minutes per run, mostly Debian packages and one boot per lab.
+One-time setup:
+
+1. **Settings > Pages > Build and deployment > Source: GitHub Actions.**
+2. **Settings > Environments > github-pages > Deployment branches and tags >
+   Add deployment branch or tag rule**: Ref type **Tag**, pattern `v*`.
+   (By default `github-pages` only accepts deployments from `main`; without this
+   rule a release's deploy job fails with "Tag ... is not allowed to deploy to
+   github-pages due to environment protection rules".)
+
+To publish: **Releases > Draft a new release**, create a tag like `v1.0.0` on
+`main`, **Publish release**. The site's footer shows the release and commit it
+was built from. Keep `labkit.sh` and `toolchain/bin/*` executable (git records it).
+
+### Protecting `main`
+
+**Settings > Rules > Rulesets > New ruleset > New branch ruleset**:
+
+- Name: `protect main`; Enforcement status: **Active**
+- Target branches: **Include default branch**
+- Rules:
+  - **Restrict deletions** and **Block force pushes** (on by default)
+  - **Require a pull request before merging** (with 1 required approval if you
+    have collaborators; 0 lets you merge your own PRs)
+  - **Require status checks to pass**: add **`lint`** (from `checks.yml`; it
+    shows up in the list after the workflow has run once)
+- Bypass list: add **Repository admin** if you want to be able to push
+  directly in a pinch.
 
 ## The site
 
