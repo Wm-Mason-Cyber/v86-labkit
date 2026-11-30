@@ -133,8 +133,10 @@ itself a security lesson. Explained to students in `labs/hello/README.md`.
 ## 9. Publish from GitHub Actions; the site looks like a terminal
 
 **Decision.** `.github/workflows/pages.yml` builds every lab on GitHub's x86_64
-runners, runs `./labkit.sh check`, and deploys `dist/` to GitHub Pages from
-`main`. The page uses the Dracula palette and terminal idioms (powerline
+runners, runs `./labkit.sh check`, and deploys `dist/` to GitHub Pages when a
+release is published (a full build takes 15+ minutes). Pull requests and pushes
+to `main` get a one-minute lint (`checks.yml`), which main's branch protection
+requires. The page uses the Dracula palette and terminal idioms (powerline
 prompt, `ls` output, `#` comments) with device fonts only.
 
 **Why.** Teachers push a lab and get a public URL without running Docker

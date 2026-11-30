@@ -1,15 +1,18 @@
-# Build every lab and publish the static site to GitHub Pages.
+# Build every lab and publish the static site to GitHub Pages, when a release
+# is published (a full build takes 15+ minutes, so not on every push).
 #
-# One-time setup in the repository: Settings > Pages > Build and deployment >
-# Source: "GitHub Actions". After that, every push to main rebuilds and deploys.
-# Pull requests build and smoke-test, but don't deploy.
+# One-time setup in the repository (see README, "GitHub Pages"):
+#   Settings > Pages > Source: "GitHub Actions"
+#   Settings > Environments > github-pages > add a deployment *tag* rule: v*
+#     (by default github-pages only accepts deployments from main)
+# Then: Releases > Draft a new release > tag v1.0.0 > Publish.
+# "Run workflow" on the Actions tab also builds and deploys from main.
 
 name: Build labs and publish to Pages
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +20,7 @@ permissions:
 
 # One deployment at a time; don't cancel one that's already publishing.
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages
   cancel-in-progress: false
 
 jobs:
@@ -54,13 +57,11 @@ jobs:
           fi
 
       - name: Upload site
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

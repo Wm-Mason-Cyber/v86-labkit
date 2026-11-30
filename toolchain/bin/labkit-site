@@ -31,6 +31,10 @@ json.dump({
     "repo_url": f"{server}/{repo}" if repo else None,
     "commit": sha[:7] or None,
     "commit_url": f"{server}/{repo}/commit/{sha}" if repo and sha else None,
+    # built from a release (tag), e.g. v1.0.0
+    "version": os.environ.get("GITHUB_REF_NAME") if os.environ.get("GITHUB_REF_TYPE") == "tag" else None,
+    "release_url": (f"{server}/{repo}/releases/tag/{os.environ.get('GITHUB_REF_NAME')}"
+                    if repo and os.environ.get("GITHUB_REF_TYPE") == "tag" else None),
     "built": time.strftime("%Y-%m-%d", time.gmtime()),
 }, open(sys.argv[1], "w"), indent=2)
 PY

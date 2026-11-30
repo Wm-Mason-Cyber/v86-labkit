@@ -124,6 +124,10 @@
   footer .short { display: none; }
   .page-lab footer .short { display: block; }
   .page-lab footer .short::before { content: none; }
+  /* lab page with room to spare under the terminal: the full footer (set by fitTerminal) */
+  .page-lab.roomy footer .more { display: block; flex-basis: 100%; }
+  .page-lab.roomy footer .more[hidden] { display: none; }
+  .page-lab.roomy footer .short { display: none; }
   /* the list page scrolls as a whole (lab pages fit the window instead) */
   body.page-list { height: auto; min-height: 100vh; min-height: 100dvh; }
   .page-list main { flex: 1 0 auto; overflow: visible; }
@@ -244,6 +248,8 @@ function fitTerminal(term)
     const main = document.querySelector("main"), box = $("terminal");
     const screen = box.querySelector(".xterm-screen");
     if(!screen) return;
+    // Fit with the short footer, then decide below whether the full one fits too.
+    document.body.classList.remove("roomy");
     const cs = getComputedStyle(main), bs = getComputedStyle(box);
     const pad = (s, a, b) => parseFloat(s[a]) + parseFloat(s[b]);
     const availW = main.clientWidth - pad(cs, "paddingLeft", "paddingRight") - pad(bs, "paddingLeft", "paddingRight") - 2;
@@ -258,6 +264,15 @@ function fitTerminal(term)
         size = next;
         term.options.fontSize = size;
     }
+
+    // Show the full footer (.more lines) only if it fits in the space the
+    // terminal leaves, so it never pushes the terminal smaller.
+    const footer = document.querySelector("footer");
+    const spare = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - box.offsetHeight;
+    const before = footer.offsetHeight;
+    document.body.classList.add("roomy");
+    const extra = footer.offsetHeight - before;
+    document.body.classList.toggle("roomy", spare >= extra);
 }
 
 
@@ -291,13 +306,22 @@ async function showBuildInfo()
         repo.href = site.repo_url;
         repo.textContent = site.repo_url.replace(/^https?:\/\//, "");
         p.append(repo);
+        if(site.version)
+        {
+            p.append(", release ");
+            const v = document.createElement("a");
+            v.href = site.release_url;
+            v.textContent = site.version;
+            p.append(v);
+        }
         if(site.commit)
         {
-            p.append(", commit ");
+            p.append(site.version ? " (commit " : ", commit ");
             const c = document.createElement("a");
             c.href = site.commit_url;
             c.textContent = site.commit;
             p.append(c);
+            if(site.version) p.append(")");
         }
         if(site.built) p.append(", built " + site.built);
         p.hidden = false;

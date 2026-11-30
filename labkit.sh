@@ -26,6 +26,7 @@ in_toolchain() {
         -v "$PWD:/work" -e LABKIT_QUIET="${LABKIT_QUIET:-}" \
         -e GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-}" -e GITHUB_SHA="${GITHUB_SHA:-}" \
         -e GITHUB_SERVER_URL="${GITHUB_SERVER_URL:-}" \
+        -e GITHUB_REF_TYPE="${GITHUB_REF_TYPE:-}" -e GITHUB_REF_NAME="${GITHUB_REF_NAME:-}" \
         "$TOOLCHAIN_IMAGE" "$@"
 }
 

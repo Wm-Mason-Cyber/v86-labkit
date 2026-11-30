@@ -1,0 +1,50 @@
+# Quick checks (about a minute) for every pull request and push to main.
+# The full build only runs on releases (pages.yml); this catches broken scripts
+# before they get there. Make the "lint" job a required status check in main's
+# branch protection.
+
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Shell scripts (shellcheck)
+        run: |
+          shellcheck -S warning labkit.sh toolchain/bin/labkit-lab toolchain/bin/labkit-site \
+            images/base/add-lab-user images/base/lab-machine labs/*/net-check
+
+      - name: JavaScript syntax
+        run: |
+          for f in toolchain/bin/*.mjs site/fetch-hooks.js; do node --check "$f"; done
+          # the page's inline script
+          python3 - <<'PY'
+          import re
+          html = open("site/index.html").read()
+          open("/tmp/page.js", "w").write(re.search(r"<script>\n(.*?)</script>", html, re.S).group(1))
+          PY
+          node --check /tmp/page.js
+
+      - name: Python syntax
+        run: python3 -m py_compile toolchain/bin/labkit-fixup-rootfs.py labs/*/files/home/*.py
+
+      - name: Lab settings parse
+        run: |
+          for env in labs/*/lab.env; do
+            bash -c 'set -eu; . "$1"' _ "$env" || { echo "::error file=$env::lab.env doesn't parse"; exit 1; }
+          done
+
+      - name: Workflows (actionlint)
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -color
