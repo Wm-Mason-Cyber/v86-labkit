@@ -1,0 +1,11 @@
+# One extra lab "machine" (namespaces); enabled by `lab-machine add NAME`.
+[Unit]
+Description=Lab machine %i
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/usr/local/sbin/lab-machine run %i
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

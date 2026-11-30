@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>labkit: Linux labs in your browser</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23282a36'/%3E%3Cpath d='M3 4l4 4-4 4' stroke='%23bd93f9' stroke-width='2' fill='none'/%3E%3Cpath d='M8 12h5' stroke='%2350fa7b' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
+<script src="vendor/xterm/xterm.js"></script>
+<script src="engine/libv86.js"></script>
+<script src="fetch-hooks.js"></script>
+<style>
+  /* Dracula (draculatheme.com), the palette the terminal uses too. */
+  :root {
+    --bg:       #282a36;   /* terminal background */
+    --bg-deep:  #21222c;   /* page around the terminal */
+    --line:     #44475a;   /* current line / selection */
+    --fg:       #f8f8f2;
+    --comment:  #6272a4;
+    --muted:    #aab3d6;   /* comment text that must stay readable */
+    --purple:   #bd93f9;
+    --pink:     #ff79c6;
+    --green:    #50fa7b;
+    --cyan:     #8be9fd;
+    --yellow:   #f1fa8c;
+    --red:      #ff5555;
+    --mono: "JetBrains Mono", "Fira Code", "Cascadia Mono", "Cousine", "Noto Sans Mono",
+            "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg-deep); }
+  body {
+    margin: 0; color: var(--fg); background: var(--bg-deep);
+    font: 15px/1.6 var(--mono);
+    height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+  }
+  a { color: var(--cyan); text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--cyan) 45%, transparent); }
+  a:hover { text-decoration-color: var(--cyan); }
+  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+  /* ---- header: an agnoster-style powerline prompt -------------------------- */
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 12px 18px 10px;
+  }
+  .prompt { display: flex; align-items: stretch; margin: 0; font-size: 15px; font-weight: 700; }
+  .seg {
+    --c: var(--purple);
+    position: relative; display: flex; align-items: center;
+    height: 2em; padding: 0 .7em 0 1.35em;
+    background: var(--c); color: var(--bg); text-decoration: none; white-space: nowrap;
+  }
+  .seg:first-child { padding-left: .75em; border-radius: 3px 0 0 3px; }
+  .seg::after {                       /* the arrow into the next segment */
+    content: ""; position: absolute; z-index: 1; top: 0; right: calc(-1em + 1px);
+    width: 1em; height: 100%; background: var(--c);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+  .seg-host { --c: var(--purple); }
+  .seg-path { --c: var(--pink); }
+  .seg-net  { --c: var(--comment); color: var(--fg); }
+  .seg-net.on { --c: var(--green); color: var(--bg); }
+  a.seg:hover { filter: brightness(1.08); }
+  a.seg:focus-visible { outline-offset: 3px; z-index: 2; }
+  header .grow { flex: 1; }
+  #status { color: var(--yellow); font-variant-numeric: tabular-nums; }
+  #status.error { color: var(--red); }
+  .keys { display: flex; gap: 10px; }
+  .key {
+    font: inherit; font-size: 14px; color: var(--fg); background: transparent; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 3px; padding: 2px 10px; text-decoration: none;
+  }
+  .key:hover { background: var(--line); }
+
+  /* ---- main ------------------------------------------------------------------ */
+  main { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 16px; }
+  #terminal {
+    display: inline-block; background: var(--bg); padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 4px;
+  }
+
+  /* errors read as command output, with a way out */
+  .err { margin: 6px 0; white-space: pre-wrap; }
+  .err .msg { color: var(--red); }
+  .err .hint { color: var(--muted); }
+  .err .hint::before { content: "# "; color: var(--comment); }
+
+  /* ---- lab list: the output of `ls labs/` ------------------------------------ */
+  #labs { max-width: 78ch; }
+  .cmd { margin: 6px 0 10px; white-space: pre; }
+  .cmd .dollar { color: var(--green); font-weight: 700; }
+  .cursor { display: inline-block; width: .6em; height: 1.15em; vertical-align: -.2em;
+            background: var(--fg); margin-left: 1px; }
+  .cursor.blink { animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .ls { list-style: none; margin: 0 0 14px; padding: 0; }
+  .ls a {
+    display: grid; grid-template-columns: 9ch 1fr auto; column-gap: 2ch;
+    padding: 6px 10px; margin: 0 -10px; border-radius: 3px;
+    color: var(--fg); text-decoration: none;
+  }
+  .ls a:hover, .ls a:focus-visible { background: var(--line); outline: none; }
+  .ls a:focus-visible { box-shadow: inset 3px 0 0 var(--cyan); }
+  .ls .name { color: var(--purple); font-weight: 700; }
+  .ls .name::after { content: "/"; color: var(--comment); font-weight: 400; }
+  .ls .title { font-weight: 700; }
+  .ls .net { color: var(--comment); text-align: right; }
+  .ls .net.on { color: var(--green); }
+  .ls .desc { grid-column: 2 / -1; color: var(--muted); }
+  .ls .desc::before { content: "# "; color: var(--comment); }
+  .empty { color: var(--muted); }
+  .empty code { color: var(--yellow); }
+
+  /* ---- footer: shell comments ------------------------------------------------- */
+  footer { padding: 10px 18px 14px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  footer p { margin: 0; }
+  footer p::before { content: "# "; color: var(--comment); }
+  footer .motto { color: var(--fg); }
+  /* lab page: one footer line, so the terminal gets the room */
+  .page-lab footer { padding-top: 0; display: flex; flex-wrap: wrap; column-gap: 3ch; }
+  .page-lab footer .more { display: none; }
+  footer .short { display: none; }
+  .page-lab footer .short { display: block; }
+  .page-lab footer .short::before { content: none; }
+  /* the list page scrolls as a whole (lab pages fit the window instead) */
+  body.page-list { height: auto; min-height: 100vh; min-height: 100dvh; }
+  .page-list main { flex: 1 0 auto; overflow: visible; }
+
+  @media (max-width: 640px) {
+    header { padding: 10px 12px 8px; }
+    main { padding: 4px 12px 12px; }
+    footer { padding: 8px 12px 12px; }
+    .ls a { grid-template-columns: 1fr auto; }
+    .ls .name { grid-column: 1; grid-row: 1; }
+    .ls .net  { grid-column: 2; grid-row: 1; }
+    .ls .title, .ls .desc { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cursor.blink { animation: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <nav class="prompt" aria-label="Where you are">
+    <a class="seg seg-host" href="./" title="All labs">labkit</a>
+    <span class="seg seg-path" id="title">~/labs</span>
+    <span class="seg seg-net" id="net" hidden></span>
+  </nav>
+  <span class="grow"></span>
+  <span id="status" role="status" aria-live="polite"></span>
+  <span class="keys">
+    <button class="key" id="reset" hidden title="Throw away changes and start this lab fresh">reset lab</button>
+    <a class="key" id="home" href="./" hidden>all labs</a>
+  </span>
+</header>
+<main>
+  <section id="labs" hidden aria-label="Labs">
+    <p class="cmd"><span class="dollar">$</span> <span id="typed"></span><span class="cursor" id="typing-cursor"></span></p>
+    <ul class="ls" id="ls" hidden></ul>
+    <p class="cmd" id="next-prompt" hidden><span class="dollar">$</span> <span class="cursor blink"></span></p>
+  </section>
+  <section id="error" hidden aria-live="assertive">
+    <p class="err"><span class="msg" id="error-msg"></span>
+<span class="hint">Pick a lab from <a href="./">all labs</a>, or press reset lab to try again.</span></p>
+  </section>
+  <div id="terminal" hidden></div>
+</main>
+<footer>
+  <!-- EDIT: the project's message (still being workshopped) -->
+  <p class="motto">decentralizing access to learning the terminal</p>
+  <p class="more">Runs on <a href="https://copy.sh/v86/">v86</a>, a PC emulator in WebAssembly by the v86 contributors. Source: <a href="https://github.com/copy/v86">github.com/copy/v86</a></p>
+  <p class="more">Labs by <a href="https://github.com/Wm-Mason-Cyber">github.com/Wm-Mason-Cyber</a></p>
+  <p class="more" id="build" hidden></p>
+  <p class="short">runs on <a href="https://copy.sh/v86/">v86</a></p>
+</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const status = (text, isError) => { $("status").textContent = text; $("status").classList.toggle("error", !!isError); };
+const params = new URLSearchParams(location.search);
+const labName = params.get("lab");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Dracula's terminal colours (draculatheme.com), matching the page.
+const DRACULA = {
+    background: "#282a36", foreground: "#f8f8f2", cursor: "#f8f8f2", cursorAccent: "#282a36",
+    selectionBackground: "#44475a",
+    black: "#21222c", red: "#ff5555", green: "#50fa7b", yellow: "#f1fa8c",
+    blue: "#bd93f9", magenta: "#ff79c6", cyan: "#8be9fd", white: "#f8f8f2",
+    brightBlack: "#6272a4", brightRed: "#ff6e6e", brightGreen: "#69ff94", brightYellow: "#ffffa5",
+    brightBlue: "#d6acff", brightMagenta: "#ff92df", brightCyan: "#a4ffff", brightWhite: "#ffffff",
+};
+const MONO = getComputedStyle(document.body).fontFamily;
+
+// ---- networking -------------------------------------------------------------
+// A lab's lab.json says "none" (offline) or which backend to use by default.
+// For networked labs a teacher can pick another backend with ?net=..., e.g. when
+// a school blocks WebSockets: ?net=fetch. Offline labs ignore ?net entirely.
+const NETWORK_PRESETS = {
+    // Browser fetch() only: plain-HTTP requests from the guest, sites must allow
+    // CORS. No proxy server, so the most likely to work behind school filters.
+    fetch: { relay_url: "fetch" },
+    // Real TCP (HTTPS from the guest works) through a public WISP server run by
+    // Mercury Workshop (the preset copy.sh uses). Needs WebSockets.
+    wisp: { relay_url: "wisps://wisp.mercurywork.shop/v86/" },
+    // Raw ethernet through copy.sh's public relay. Needs WebSockets; throttled.
+    relay: { relay_url: "wss://relay.widgetry.org/" },
+};
+
+// The guest's address setup is fixed when the lab is built (see
+// labkit-fixup-rootfs.py), so ?net may only switch within the same family:
+//   "virtual": fetch / wisp (v86's built-in router, static 192.168.86.100)
+//   "dhcp":    relay / ws(s):// (a real network with its own DHCP server)
+function networkFamily(value)
+{
+    if(value === "relay" || /^wss?:\/\//.test(value)) return "dhcp";
+    return "virtual";
+}
+
+function resolveNetwork(declared)
+{
+    if(!declared || declared === "none") return { name: "offline" };
+    const choice = params.get("net") || declared;
+    if(choice === "none") return { name: "offline" };
+    if(networkFamily(choice) !== networkFamily(declared))
+        throw new Error(`?net=${choice} doesn't fit this lab (built for '${declared}')`);
+    const family = networkFamily(choice);
+    if(NETWORK_PRESETS[choice]) return { name: choice, family, device: { ...NETWORK_PRESETS[choice] } };
+    if(choice.startsWith("fetch:"))   // fetch through your own CORS proxy: fetch:https://proxy/?url=
+        return { name: "fetch + proxy", family, device: { relay_url: "fetch", cors_proxy: choice.slice(6) } };
+    if(/^(wss?|wisps?):\/\//.test(choice)) return { name: new URL(choice.replace(/^wisp/, "ws")).host, family, device: { relay_url: choice } };
+    throw new Error("unknown network setting '" + choice + "'");
+}
+
+// ---- fit the fixed-size terminal on small screens (Chromebooks) -------------
+// Columns/rows never change (the guest's stty matches them); only the font shrinks.
+const MAX_FONT = 15, MIN_FONT = 7;
+function fitTerminal(term)
+{
+    const main = document.querySelector("main"), box = $("terminal");
+    const screen = box.querySelector(".xterm-screen");
+    if(!screen) return;
+    const cs = getComputedStyle(main), bs = getComputedStyle(box);
+    const pad = (s, a, b) => parseFloat(s[a]) + parseFloat(s[b]);
+    const availW = main.clientWidth - pad(cs, "paddingLeft", "paddingRight") - pad(bs, "paddingLeft", "paddingRight") - 2;
+    const availH = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - pad(bs, "paddingTop", "paddingBottom") - 2;
+    let size = MAX_FONT;
+    term.options.fontSize = size;
+    for(let i = 0; i < 4; i++)
+    {
+        const ratio = Math.min(availW / screen.offsetWidth, availH / screen.offsetHeight, 1);
+        const next = Math.max(MIN_FONT, Math.floor(size * ratio));
+        if(next >= size) break;
+        size = next;
+        term.options.fontSize = size;
+    }
+}
+
+
+// Errors show up as command output in the main area, plus a way out.
+const fail = (e) => {
+    console.error(e);
+    document.body.dataset.state = "error";
+    status("");
+    $("terminal").hidden = true;
+    $("labs").hidden = true;
+    $("home").hidden = false;
+    $("reset").hidden = !labName;
+    $("reset").onclick = () => location.reload();
+    $("error-msg").textContent = "labkit: " + e.message;
+    $("error").hidden = false;
+};
+showBuildInfo();
+if(labName) startLab(labName).catch(fail);
+else listLabs().catch(fail);
+
+// Footer line about where this copy of the site came from (written by CI).
+async function showBuildInfo()
+{
+    try
+    {
+        const site = await (await fetch("site.json")).json();
+        if(!site.repo_url) return;
+        const p = $("build");
+        p.append("This site: ");
+        const repo = document.createElement("a");
+        repo.href = site.repo_url;
+        repo.textContent = site.repo_url.replace(/^https?:\/\//, "");
+        p.append(repo);
+        if(site.commit)
+        {
+            p.append(", commit ");
+            const c = document.createElement("a");
+            c.href = site.commit_url;
+            c.textContent = site.commit;
+            p.append(c);
+        }
+        if(site.built) p.append(", built " + site.built);
+        p.hidden = false;
+    }
+    catch(e) { /* no site.json when serving site/ directly; nothing to show */ }
+}
+
+// ---- lab list: a short `ls labs/` -------------------------------------------
+async function listLabs()
+{
+    document.body.classList.add("page-list");
+    $("labs").hidden = false;
+    const labsPromise = fetch("labs/index.json").then((r) => {
+        if(!r.ok) throw new Error("couldn't load labs/index.json (has the site been built?)");
+        return r.json();
+    });
+
+    // The one bit of motion: the command types itself, then the listing appears.
+    const command = "ls labs/";
+    if(reduceMotion) $("typed").textContent = command;
+    else for(const ch of command) { $("typed").textContent += ch; await new Promise((r) => setTimeout(r, 45)); }
+    $("typing-cursor").remove();
+
+    const labs = await labsPromise;
+    const list = $("ls");
+    for(const lab of labs)
+    {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = "?lab=" + encodeURIComponent(lab.name);
+        const online = lab.network && lab.network !== "none";
+        const cells = [
+            ["name", lab.name],
+            ["title", lab.title],
+            ["net" + (online ? " on" : ""), online ? lab.network + (lab.allow ? ", limited" : "") : "offline"],
+        ];
+        if(lab.description) cells.push(["desc", lab.description]);
+        for(const [cls, text] of cells)
+        {
+            const span = document.createElement("span");
+            span.className = cls;
+            span.textContent = text;
+            a.append(span);
+        }
+        li.append(a);
+        list.append(li);
+    }
+    if(!labs.length)
+    {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.innerHTML = "No labs here yet. Build some with <code>./labkit.sh build</code>.";
+        list.append(li);
+    }
+    list.hidden = false;
+    $("next-prompt").hidden = false;
+}
+
+// ---- one lab ---------------------------------------------------------------------
+async function startLab(name)
+{
+    document.body.classList.add("page-lab");
+    const base = "labs/" + encodeURIComponent(name) + "/";
+    const res = await fetch(base + "lab.json");
+    if(!res.ok) throw new Error("there's no lab called '" + name + "'");
+    const lab = await res.json();
+
+    document.title = lab.title + " (labkit)";
+    $("title").textContent = "~/labs/" + lab.name;
+    $("title").title = lab.title;
+    $("home").hidden = false;
+    $("reset").hidden = false;
+    $("reset").onclick = () => location.reload();   // the snapshot is the clean state
+    $("terminal").hidden = false;
+
+    // Our own xterm.js instance, wired to the guest's first serial port (ttyS0)
+    // through v86's public API. Size must match the stty size set in the guest.
+    const term = new Terminal({
+        cols: lab.cols, rows: lab.rows, fontSize: MAX_FONT, cursorBlink: !reduceMotion,
+        fontFamily: MONO, theme: DRACULA,
+    });
+    term.open($("terminal"));
+    term.write("\x1b[38;2;98;114;164mLoading lab...\x1b[0m\r\n");
+    fitTerminal(term);
+    let fitTimer;
+    addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitTerminal(term), 100); });
+
+    const net = resolveNetwork(lab.network);
+    const allow = lab.allow && lab.allow.length ? lab.allow : null;
+    if(allow && net.device && net.device.relay_url !== "fetch")
+        throw new Error(`this lab limits which sites it can reach, which only works with ?net=fetch (not '${net.name}')`);
+    $("net").hidden = false;
+    $("net").textContent = !net.device ? "offline" : net.name + (allow ? ", limited" : "");
+    $("net").classList.toggle("on", !!net.device);
+    $("net").title = !net.device ? "This lab has no network access."
+        : allow ? "This lab can only reach: " + allow.join(", ")
+        : "This lab can reach the internet through v86's \"" + net.name + "\" network backend.";
+
+    const emulator = new V86({
+        wasm_path: "engine/v86.wasm",
+        // Must match the sizes the snapshot was made with (from lab.json).
+        memory_size: lab.memory_mb * 1024 * 1024,
+        vga_memory_size: (lab.vga_memory_mb ?? 2) * 1024 * 1024,
+        initial_state: { url: base + lab.state },
+        filesystem: { baseurl: "flat/" },   // guest files are fetched on demand
+        autostart: true,
+        disable_keyboard: true,
+        disable_mouse: true,
+        net_device: net.device,   // undefined = card present, nothing connected
+        // By default v86 gives the network card a new random MAC on restore, but the
+        // guest kernel still uses the snapshot's, so every reply gets dropped.
+        // fetch/wisp: each student is alone on their own virtual network, so keep
+        // the snapshot's MAC. Shared real networks (relay): translate to a random
+        // MAC on the wire so students don't collide.
+        preserve_mac_from_state_image: net.family !== "dhcp",
+        mac_address_translation: net.family === "dhcp",
+    });
+    window.emulator = emulator;   // handy in DevTools
+    // fetch backend: terminal hints (e.g. wttr.in) and the lab's allowlist.
+    if(net.device && net.device.relay_url === "fetch")
+        LabkitFetch.wrapAdapterWhenCreated(emulator, (a) => LabkitFetch.hookFetch(a, { allow, corsProxy: net.device.cors_proxy }));
+
+    emulator.add_listener("download-progress", (e) => {
+        if(e.file_name.endsWith(lab.state) && e.total)
+            status("downloading " + Math.round(100 * e.loaded / e.total) + "%");
+    });
+    // Guest output arrives one byte at a time. Decode UTF-8 ourselves (streaming,
+    // so characters split across bytes come out whole) and write in batches:
+    // xterm.js 5.5 drops characters like ‘ ’ ― (bytes E2 80 xx) when fed single
+    // bytes, and batching is much faster for long output (e.g. curl wttr.in).
+    const fromGuest = new TextDecoder("utf-8");
+    let pending = [];
+    emulator.add_listener("serial0-output-byte", (byte) => {
+        if(!pending.length) queueMicrotask(() => {
+            const text = fromGuest.decode(Uint8Array.from(pending), { stream: true });
+            pending = [];
+            if(text) term.write(text);
+        });
+        pending.push(byte);
+    });
+    // UTF-8 encode keystrokes/pastes (serial0_send would mangle non-ASCII).
+    const utf8 = new TextEncoder();
+    term.onData((data) => emulator.serial_send_bytes(0, utf8.encode(data)));
+
+    // Welcome message (labs/NAME/motd.txt), fetched while the snapshot loads.
+    const motd = lab.motd
+        ? fetch(base + lab.motd).then((r) => r.ok ? r.text() : "").catch(() => "")
+        : Promise.resolve("");
+
+    emulator.add_listener("emulator-ready", async () => {
+        status("");
+        document.body.dataset.state = "ready";   // for tests and DevTools
+        term.reset();
+        term.write(welcomeText(lab, await motd));
+        // The snapshot was taken at an idle bash prompt, which the page never saw.
+        // Enter makes bash print a fresh prompt under the welcome text.
+        emulator.serial0_send("\r");
+        // v86 quirk: right after a restore in the browser, the first byte sent to
+        // the guest is held until a second one arrives. NUL is a no-op in bash's
+        // line editor (set-mark), so it just releases the Enter above.
+        setTimeout(() => emulator.serial_send_bytes(0, Uint8Array.of(0)), 300);
+        term.focus();
+    });
+}
+
+function welcomeText(lab, motd)
+{
+    const lines = ["\x1b[1;35m" + lab.title + "\x1b[0m"];   // Dracula pink
+    if(motd.trim()) lines.push("", motd.replace(/\s+$/, ""));
+    else if(lab.description) lines.push(lab.description);
+    return lines.join("\n").replace(/\r?\n/g, "\r\n") + "\r\n";
+}
+</script>
+</body>
+</html>

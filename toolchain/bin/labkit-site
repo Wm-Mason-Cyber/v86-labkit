@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Assemble the static site: player page, engine, xterm.js, and the lab index.
+# Runs inside the toolchain container after one or more `labkit-lab` runs.
+set -euo pipefail
+
+ROOT="${LABKIT_ROOT:-/work}"
+ENGINE="${LABKIT_ENGINE:-/opt/engine}"
+VENDOR="${LABKIT_VENDOR:-/opt/vendor}"
+DIST="$ROOT/dist"
+
+mkdir -p "$DIST/engine" "$DIST/vendor" "$DIST/labs"
+cp "$ENGINE/libv86.js" "$ENGINE/v86.wasm" "$DIST/engine/"
+[ -f "$ENGINE/v86-fallback.wasm" ] && cp "$ENGINE/v86-fallback.wasm" "$DIST/engine/"
+cp -r "$VENDOR/xterm" "$DIST/vendor/"
+cp -r "$ROOT/site/." "$DIST/"
+touch "$DIST/.nojekyll"   # GitHub Pages: serve files as-is
+
+python3 - "$DIST/labs" <<'PY'
+import json, pathlib, sys
+labs = pathlib.Path(sys.argv[1])
+index = [json.load(open(p)) for p in sorted(labs.glob("*/lab.json"))]
+json.dump(index, open(labs / "index.json", "w"), indent=2)
+print(f"site: {len(index)} lab(s): " + ", ".join(l["name"] for l in index))
+PY
+# Where this site came from, for the page footer. CI (GitHub Actions) sets these.
+python3 - "$DIST/site.json" <<'PY'
+import json, os, sys, time
+repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")
+server = os.environ.get("GITHUB_SERVER_URL", "") or "https://github.com"
+json.dump({
+    "repo_url": f"{server}/{repo}" if repo else None,
+    "commit": sha[:7] or None,
+    "commit_url": f"{server}/{repo}/commit/{sha}" if repo and sha else None,
+    "built": time.strftime("%Y-%m-%d", time.gmtime()),
+}, open(sys.argv[1], "w"), indent=2)
+PY
+du -sh "$DIST" "$DIST/flat" 2>/dev/null || true

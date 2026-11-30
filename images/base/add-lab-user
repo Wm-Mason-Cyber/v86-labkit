@@ -1,0 +1,26 @@
+#!/bin/bash
+# add-lab-user: create a lab account in one line (used from lab Dockerfiles).
+#
+#   add-lab-user NAME [--sudo] [--password PW] [--groups g1,g2] [--shell SH]
+#
+# Default password follows the class convention NAME + "pass" (ta -> tapass).
+# That is deliberately weak and predictable; see labs/hello/README.md.
+set -euo pipefail
+
+name="${1:?usage: add-lab-user NAME [--sudo] [--password PW] [--groups g1,g2] [--shell SH]}"
+shift
+password="${name}pass"; groups=""; shell=/bin/bash
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --sudo)     groups="${groups:+$groups,}sudo" ;;
+        --password) password="$2"; shift ;;
+        --groups)   groups="${groups:+$groups,}$2"; shift ;;
+        --shell)    shell="$2"; shift ;;
+        *) echo "add-lab-user: unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+useradd -m -s "$shell" ${groups:+-G "$groups"} "$name"
+echo "$name:$password" | chpasswd
+echo "add-lab-user: $name${groups:+ (groups: $groups)}"

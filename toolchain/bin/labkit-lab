@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Turn an exported lab rootfs into site files. Runs inside the toolchain container
+# with the project mounted at /work.
+#
+#   labkit-lab NAME      reads  labs/NAME/lab.env, build/NAME/rootfs.tar
+#                        writes dist/flat/ (shared), dist/labs/NAME/{state.bin.zst,lab.json,motd.txt}
+set -euo pipefail
+
+LAB="${1:?usage: labkit-lab NAME}"
+ROOT="${LABKIT_ROOT:-/work}"
+SRC="${LABKIT_V86_SRC:-/opt/v86-src}"
+BIN="$(dirname "$(readlink -f "$0")")"
+WORK="$ROOT/build/$LAB"
+OUT="$ROOT/dist/labs/$LAB"
+FLAT="$ROOT/dist/flat"
+
+# Lab settings (defaults first, then labs/NAME/lab.env overrides).
+TITLE="$LAB"; DESCRIPTION=""; LAB_HOSTNAME="$LAB"; MEMORY_MB=256; VGA_MEMORY_MB=2; COLS=100; ROWS=30
+NETWORK=none   # none | fetch | wisp | relay | a backend URL (see README)
+ALLOW=""       # fetch only: sites this lab may reach (empty = no limit)
+# shellcheck disable=SC1090
+[ -f "$ROOT/labs/$LAB/lab.env" ] && . "$ROOT/labs/$LAB/lab.env"
+
+# Hostnames: letters, digits and hyphens only.
+if ! [[ "$LAB_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; then
+    echo "ERROR: LAB_HOSTNAME='$LAB_HOSTNAME' is not a valid hostname (use letters, digits, hyphens)"; exit 1
+fi
+# An allowlist is enforced by the page, which can only filter the fetch backend.
+if [ -n "$ALLOW" ] && [[ "$NETWORK" != fetch && "$NETWORK" != fetch:* ]]; then
+    echo "ERROR: ALLOW= only works with NETWORK=fetch (this lab has NETWORK=$NETWORK)"; exit 1
+fi
+MOTD="$ROOT/labs/$LAB/motd.txt"     # optional welcome text, shown on page load
+MOTD_ARGS=(); [ -f "$MOTD" ] && MOTD_ARGS=(--motd "$MOTD")
+
+[ -f "$WORK/rootfs.tar" ] || { echo "missing $WORK/rootfs.tar (run ./labkit.sh build $LAB)"; exit 1; }
+mkdir -p "$OUT" "$FLAT"
+
+echo "== [$LAB] 1/4 fix up exported rootfs"
+python3 "$BIN/labkit-fixup-rootfs.py" "$WORK/rootfs.tar" "$WORK/rootfs.fixed.tar" \
+    --hostname "$LAB_HOSTNAME" --lab "$LAB" --cols "$COLS" --rows "$ROWS" --network "$NETWORK" \
+    --allow "$ALLOW" "${MOTD_ARGS[@]}"
+
+echo "== [$LAB] 2/4 fs2json (stock v86 tool)"
+python3 "$SRC/tools/fs2json.py" --zstd --out "$WORK/fs.json" "$WORK/rootfs.fixed.tar"
+python3 - "$WORK/fs.json" <<'PY' || exit 1
+import json, sys
+root = json.load(open(sys.argv[1]))["fsroot"]
+boot = next((e[-1] for e in root if e[0] == "boot" and isinstance(e[-1], list)), [])
+names = [e[0] for e in boot]
+if not any("vmlinuz" in n for n in names) or not any("initrd" in n for n in names):
+    sys.exit("ERROR: no kernel/initrd in /boot of this lab image.\n"
+             "       Does labs/<name>/Dockerfile start with FROM ${BASE_IMAGE}?")
+PY
+
+echo "== [$LAB] 3/4 copy-to-sha256 into shared flat/ (stock v86 tool)"
+python3 "$SRC/tools/copy-to-sha256.py" --zstd "$WORK/rootfs.fixed.tar" "$FLAT"
+
+echo "== [$LAB] 4/4 boot headless and save snapshot"
+node "$BIN/labkit-snapshot.mjs" --fs "$WORK/fs.json" --flat "$FLAT" \
+    --out "$OUT/state.bin.zst" --memory "$MEMORY_MB" --vga-memory "$VGA_MEMORY_MB" \
+    --hostname "$LAB_HOSTNAME" ${LABKIT_QUIET:+--quiet}
+
+rm -f "$OUT/motd.txt"
+if [ -f "$MOTD" ]; then cp "$MOTD" "$OUT/motd.txt"; fi
+
+LAB="$LAB" TITLE="$TITLE" DESCRIPTION="$DESCRIPTION" MEMORY_MB="$MEMORY_MB" \
+VGA_MEMORY_MB="$VGA_MEMORY_MB" COLS="$COLS" ROWS="$ROWS" NETWORK="$NETWORK" \
+HOST="$LAB_HOSTNAME" ALLOW="$ALLOW" python3 - "$OUT/lab.json" <<'PY'
+import json, os, sys, time
+e = os.environ
+out = os.path.dirname(sys.argv[1])
+json.dump({
+    "name": e["LAB"], "title": e["TITLE"], "description": e["DESCRIPTION"],
+    # memory sizes must match the snapshot exactly; the page reads them from here
+    "memory_mb": int(e["MEMORY_MB"]), "vga_memory_mb": int(e["VGA_MEMORY_MB"]),
+    "cols": int(e["COLS"]), "rows": int(e["ROWS"]),
+    "network": e["NETWORK"], "hostname": e["HOST"],
+    "allow": e["ALLOW"].split() or None,
+    "motd": "motd.txt" if os.path.exists(os.path.join(out, "motd.txt")) else None,
+    "state": "state.bin.zst",
+    "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}, open(sys.argv[1], "w"), indent=2)
+PY
+echo "== [$LAB] done -> $OUT"

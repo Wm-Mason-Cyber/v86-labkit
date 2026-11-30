@@ -1,0 +1,249 @@
+#!/bin/bash
+# lab-machine: extra "machines" inside one v86 guest, built from Linux namespaces.
+#
+# Each machine has its own hostname, users, home directories, process list and
+# IP address on a private lab network, and shares the main box's programs (/usr,
+# read-only). From the student's side it is a separate computer: `ssh sam@server`.
+# See docs/DECISIONS.md ("Extra machines are namespaces") for why.
+#
+# Build time (in a lab Dockerfile, as root):
+#   lab-machine add NAME --ip 10.20.0.N         create /machines/NAME, start it at boot
+#   lab-machine user NAME USER [--sudo] [--password PW]
+#                                               account on that machine only
+#                                               (default password: USERpass)
+#   lab-machine own NAME USER PATH...           chown paths (inside the machine) to its USER
+#   lab-machine rc NAME                         print the machine's startup script path
+# Runtime (systemd runs this; students never need to):
+#   lab-machine run NAME                        bring the machine up and keep it running
+#   lab-machine list                            show machines and their addresses
+#
+# Lab network: bridge labnet0, 10.20.0.0/24, main box = 10.20.0.1. Machines are
+# not routed anywhere else (no internet from inside them).
+set -euo pipefail
+
+MACHINES=/machines            # machine roots
+REGISTRY=/etc/lab-machines    # NAME.conf per machine (IP=...)
+STATE=/run/lab-machines       # NAME.ready once a machine is up
+BRIDGE=labnet0
+LAB_NET=10.20.0
+MAIN_IP=$LAB_NET.1
+
+die() { echo "lab-machine: $*" >&2; exit 1; }
+need_name() {
+    [[ "${1:-}" =~ ^[a-z][a-z0-9-]{0,11}$ ]] \
+        || die "machine name '${1:-}' must be lowercase letters/digits/hyphens, max 12 chars"
+}
+conf() { [ -f "$REGISTRY/$1.conf" ] || die "no machine '$1' (lab-machine add $1 --ip ...)"; }
+
+# ---------------------------------------------------------------- build time
+cmd_add() {
+    local name="${1:-}"; shift || true; need_name "$name"
+    local ip=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --ip) ip="$2"; shift ;;
+            *) die "add: unknown option $1" ;;
+        esac
+        shift
+    done
+    [[ "$ip" =~ ^10\.20\.0\.([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 2 ] && [ "${BASH_REMATCH[1]}" -le 254 ] \
+        || die "add: --ip must be 10.20.0.2 .. 10.20.0.254"
+    [ -e "$MACHINES/$name" ] && die "add: $name already exists"
+
+    local r="$MACHINES/$name"
+    mkdir -p "$r" "$REGISTRY"
+    # Private, writable parts of the machine. Everything else comes from the main
+    # box at run time: /usr (read-only), /dev, and fresh /proc, /sys, /run, /tmp.
+    cp -a /etc "$r/etc"
+    rm -rf "$r/etc/lab-machines"
+    mkdir -p "$r"/{home,root,srv,opt,usr,proc,sys,dev,run,tmp,mnt}
+    mkdir -p "$r"/var/{log,tmp,lib,cache,mail,spool,backups}
+    ln -s /run "$r/var/run"; ln -s /run/lock "$r/var/lock"
+    for d in bin sbin lib; do ln -s "usr/$d" "$r/$d"; done
+    chmod 700 "$r/root"; chmod 1777 "$r/tmp" "$r/var/tmp"
+    cp -a /root/. "$r/root/" 2>/dev/null || true
+
+    # Start with only system accounts: drop the main box's people (student, ta...).
+    local u
+    for u in $(awk -F: '$3 >= 1000 && $3 < 65534 {print $1}' "$r/etc/passwd"); do
+        userdel --prefix "$r" "$u" 2>/dev/null || true
+    done
+    echo "$name" > "$r/etc/hostname"
+    rm -f "$r/etc/motd" "$r/etc/profile.d/zz-v86-lab.sh" "$r/etc/v86-lab.env"
+    rm -rf "$r/etc/systemd/system/serial-getty@ttyS0.service.d"
+
+    # Its own SSH host keys, so each machine has its own fingerprint.
+    if [ -d "$r/etc/ssh" ]; then
+        rm -f "$r"/etc/ssh/ssh_host_*
+        ssh-keygen -A -f "$r" >/dev/null
+    fi
+
+    # What the machine runs at startup (edit it in your lab's Dockerfile).
+    cat > "$r/etc/lab-machine.rc" <<'RC'
+#!/bin/sh
+# Runs inside this machine (as root, chrooted) when it starts. Start daemons
+# here; they must detach (or end the line with &).
+if [ -x /usr/sbin/sshd ]; then
+    mkdir -p /run/sshd && /usr/sbin/sshd
+fi
+RC
+    chmod 755 "$r/etc/lab-machine.rc"
+
+    printf 'IP=%s\n' "$ip" > "$REGISTRY/$name.conf"
+    if ! systemctl enable "lab-machine@$name.service" >/dev/null 2>&1; then
+        mkdir -p /etc/systemd/system/multi-user.target.wants
+        ln -sf /etc/systemd/system/lab-machine@.service \
+            "/etc/systemd/system/multi-user.target.wants/lab-machine@$name.service"
+    fi
+    echo "lab-machine: added $name ($ip)"
+}
+
+hash_password() {
+    perl -e 'my @c = ("a".."z", "A".."Z", 0..9, ".", "/");
+             my $s = join "", map { $c[rand @c] } 1..16;
+             print crypt($ARGV[0], "\$6\$$s\$")' "$1"
+}
+
+cmd_user() {
+    local name="${1:-}" user="${2:-}"; shift 2 || die "usage: lab-machine user NAME USER [--sudo] [--password PW]"
+    need_name "$name"; conf "$name"
+    local r="$MACHINES/$name" password="${user}pass" groups="" shell=/bin/bash
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --sudo)     groups="${groups:+$groups,}sudo" ;;
+            --password) password="$2"; shift ;;
+            --groups)   groups="${groups:+$groups,}$2"; shift ;;
+            --shell)    shell="$2"; shift ;;
+            *) die "user: unknown option $1" ;;
+        esac
+        shift
+    done
+    # --prefix edits $r/etc/{passwd,shadow,group} and makes $r/home/USER, without chroot.
+    useradd --prefix "$r" -m -s "$shell" ${groups:+-G "$groups"} "$user"
+    usermod --prefix "$r" -p "$(hash_password "$password")" "$user"
+    # Home skeleton came from the machine's /etc/skel; fix ownership by number.
+    local ids; ids=$(awk -F: -v u="$user" '$1 == u {print $3":"$4}' "$r/etc/passwd")
+    chown -R "$ids" "$r/home/$user"
+    echo "lab-machine: $name: user $user${groups:+ (groups: $groups)}"
+}
+
+cmd_own() {
+    local name="${1:-}" user="${2:-}"; shift 2 || die "usage: lab-machine own NAME USER PATH..."
+    need_name "$name"; conf "$name"
+    local r="$MACHINES/$name" ids p
+    ids=$(awk -F: -v u="$user" '$1 == u {print $3":"$4}' "$r/etc/passwd")
+    [ -n "$ids" ] || die "own: no user '$user' on $name"
+    [ $# -gt 0 ] || die "own: give at least one path, e.g. /home/$user"
+    for p in "$@"; do
+        case "$p" in /*) ;; *) die "own: paths are absolute inside the machine (/home/$user/...)" ;; esac
+        chown -R "$ids" "$r$p"
+    done
+}
+
+cmd_rc() { local name="${1:-}"; need_name "$name"; conf "$name"; echo "$MACHINES/$name/etc/lab-machine.rc"; }
+
+cmd_list() {
+    local f
+    printf '%-14s %s\n' "$(hostname)" "$MAIN_IP (this box)"
+    for f in "$REGISTRY"/*.conf; do
+        [ -e "$f" ] || continue
+        local name; name=$(basename "$f" .conf)
+        local IP; IP=$(sed -n 's/^IP=//p' "$f")
+        printf '%-14s %s%s\n' "$name" "$IP" "$( [ -e "$STATE/$name.ready" ] && echo "" || echo "  (not running)")"
+    done
+}
+
+# ---------------------------------------------------------------- run time
+# Rewrite the lab-network block of /etc/hosts for the main box and every machine.
+write_hosts() {
+    local block f name IP
+    block="# --- lab-machine network ---"$'\n'"$MAIN_IP	$(hostname)"$'\n'
+    for f in "$REGISTRY"/*.conf; do
+        [ -e "$f" ] || continue
+        name=$(basename "$f" .conf); IP=$(sed -n 's/^IP=//p' "$f")
+        block+="$IP	$name"$'\n'
+    done
+    update_hosts /etc/hosts "$block"
+    for f in "$REGISTRY"/*.conf; do
+        [ -e "$f" ] || continue
+        name=$(basename "$f" .conf)
+        printf '127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\tlocalhost ip6-localhost ip6-loopback\n%s' \
+            "$name" "$block" > "$MACHINES/$name/etc/hosts"
+    done
+}
+update_hosts() {
+    local file="$1" block="$2" tmp
+    tmp=$(mktemp)
+    sed '/^# --- lab-machine network ---$/,$d' "$file" > "$tmp"
+    printf '%s' "$block" >> "$tmp"
+    cat "$tmp" > "$file"; rm -f "$tmp"
+}
+
+setup_network() {
+    local name="$1" ip="$2" host_if="lm-$1"
+    if ! ip link show "$BRIDGE" >/dev/null 2>&1; then
+        ip link add "$BRIDGE" type bridge
+        ip addr add "$MAIN_IP/24" dev "$BRIDGE"
+        ip link set "$BRIDGE" up
+    fi
+    ip netns del "$name" 2>/dev/null || true
+    ip link del "$host_if" 2>/dev/null || true
+    ip netns add "$name"
+    ip link add "$host_if" type veth peer name eth0 netns "$name"
+    ip link set "$host_if" master "$BRIDGE" up
+    ip -n "$name" link set lo up
+    ip -n "$name" addr add "$ip/24" dev eth0
+    ip -n "$name" link set eth0 up
+    # Unprivileged ping is a per-namespace setting.
+    ip netns exec "$name" sysctl -qw net.ipv4.ping_group_range="0 2147483647" || true
+}
+
+cmd_run() {
+    local name="${1:-}"; need_name "$name"; conf "$name"
+    local IP; IP=$(sed -n 's/^IP=//p' "$REGISTRY/$name.conf")
+    mkdir -p "$STATE"; chmod 755 "$STATE"; rm -f "$STATE/$name.ready"
+    (
+        flock 9
+        write_hosts
+        [ -n "${LAB_MACHINE_NO_NET:-}" ] || setup_network "$name" "$IP"
+    ) 9>"$STATE/.lock"
+    local netns=(ip netns exec "$name")
+    [ -n "${LAB_MACHINE_NO_NET:-}" ] && netns=()
+    exec "${netns[@]}" unshare --mount --uts --ipc --pid --fork --kill-child --propagation private \
+        "$0" _boot "$name"
+}
+
+# Runs as PID 1 of the machine's PID namespace, in its own mount/UTS namespaces.
+cmd__boot() {
+    local name="$1" r="$MACHINES/$1"
+    hostname "$name"
+    mount --bind /usr "$r/usr"
+    mount -o remount,bind,ro "$r/usr"
+    mount --bind /dev "$r/dev"
+    mount -t devpts -o newinstance,ptmxmode=0666,mode=0620,gid=5 devpts "$r/dev/pts"
+    mount --bind "$r/dev/pts/ptmx" "$r/dev/ptmx"
+    mount -t proc proc "$r/proc"
+    mount -t sysfs sysfs "$r/sys" 2>/dev/null || true
+    mount -t tmpfs -o mode=755 tmpfs "$r/run"
+    mkdir -p "$r/run/lock"
+    mount -t tmpfs -o mode=1777 tmpfs "$r/tmp"
+
+    chroot "$r" /bin/sh /etc/lab-machine.rc || echo "lab-machine: $name: startup script failed" >&2
+    touch "$STATE/$name.ready"
+    echo "lab-machine: $name is up"
+
+    # Stay alive as the machine's init: reap orphans, exit on stop.
+    trap 'kill -TERM -1 2>/dev/null; exit 0' TERM INT
+    while true; do sleep 3600 & wait $! || true; done
+}
+
+case "${1:-}" in
+    add)   shift; cmd_add "$@" ;;
+    user)  shift; cmd_user "$@" ;;
+    own)   shift; cmd_own "$@" ;;
+    rc)    shift; cmd_rc "$@" ;;
+    list)  shift; cmd_list "$@" ;;
+    run)   shift; cmd_run "$@" ;;
+    _boot) shift; cmd__boot "$@" ;;
+    *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
