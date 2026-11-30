@@ -22,7 +22,12 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest   # x86_64 with Docker: builds the i386 images natively
+    # Pinned to 24.04: on the ubuntu-26.04 image (ubuntu-latest from Nov 2026),
+    # Docker 29.4.2's default seccomp profile blocks the socketcall syscall that
+    # 32-bit glibc uses, so i386 containers have no network and apt can't
+    # resolve deb.debian.org. Fixed in Docker 29.4.3; move back to
+    # ubuntu-latest once the runner image ships it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Check out

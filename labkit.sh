@@ -39,8 +39,27 @@ build_toolchain() {
         toolchain/
 }
 
+# 32-bit containers need working networking for apt. Docker 29.4.2's default
+# seccomp profile blocks the socketcall syscall that i386 glibc uses, so they
+# can't even resolve names (fixed in Docker 29.4.3). Catch that before a long build.
+check_i386_network() {
+    if docker run --rm --platform linux/386 "i386/debian:${DEBIAN_SUITE}-slim" \
+            getent hosts deb.debian.org >/dev/null 2>&1; then
+        return 0
+    fi
+    echo
+    echo "ERROR: a 32-bit (i386) container can't resolve deb.debian.org, so the base image can't install packages."
+    echo "  Docker version here: $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo unknown)"
+    echo "  - Docker 29.4.2 has a known bug that breaks networking in 32-bit containers."
+    echo "    Upgrade Docker (29.4.3 or later fixes it). On GitHub Actions, run on ubuntu-24.04."
+    echo "  - Otherwise, check that containers can reach the internet at all:"
+    echo "    docker run --rm debian:${DEBIAN_SUITE}-slim getent hosts deb.debian.org"
+    exit 1
+}
+
 build_base() {
     say "base image ($BASE_IMAGE, i386 Debian $DEBIAN_SUITE)"
+    check_i386_network
     docker build "${CACHE_FLAGS[@]}" --platform linux/386 -t "$BASE_IMAGE" images/base/
 }
 

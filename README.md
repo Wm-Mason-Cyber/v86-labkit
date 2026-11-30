@@ -170,6 +170,10 @@ device (no web-font downloads to get blocked). The footer message is marked
 - **Troubleshooting `FROM labkit-base` pulling from Docker Hub:** your buildx
   builder uses the `docker-container` driver, which can't see local images.
   Run `docker buildx use default`.
+- **Build fails at the base image with "Temporary failure resolving
+  'deb.debian.org'":** 32-bit containers have no network. Docker 29.4.2 has a
+  bug that causes this (fixed in 29.4.3); `labkit.sh` checks for it before
+  building. The GitHub workflow runs on `ubuntu-24.04` for the same reason.
 - **Apple Silicon / ARM hosts** need x86 emulation (binfmt/qemu) to build the
   i386 images; it works but is slow. An x86_64 Linux box or CI runner is easiest.
 
