@@ -1,0 +1,68 @@
+#!/bin/bash
+# Run once by the Dockerfile: give the lab's files the sizes, dates and owners
+# the student's questions depend on. Answers are listed in README.md.
+set -euo pipefail
+
+H=/home/student
+
+# when FILE "N units ago": set a file's modification time (what ls -l and -t show)
+when() { touch -d "$2" "$1"; }
+
+# blob FILE SIZE: a file of exactly SIZE bytes (sparse, so it costs almost nothing)
+blob() { truncate -s "$2" "$1"; }
+
+# ---- ~/downloads: sizes (-S, -h) and dates (-t, -r) --------------------------
+cd "$H/downloads"
+blob setup-tool.deb      4300K; when setup-tool.deb      "10 days ago"   # biggest
+blob music-mix.mp3       3380K; when music-mix.mp3       "7 days ago"
+blob IMG_2041.jpg        2150K; when IMG_2041.jpg        "2 days ago 3 hours ago"
+blob IMG_2042.jpg        1430K; when IMG_2042.jpg        "2 days ago 2 hours ago"
+blob IMG_2043.jpg         860K; when IMG_2043.jpg        "2 days ago 1 hour ago"
+blob field-trip-form.pdf  180K; when field-trip-form.pdf "3 days ago"
+blob syllabus.pdf          95K; when syllabus.pdf        "20 days ago"
+blob essay-final.docx      26K; when essay-final.docx    "4 days ago"
+blob essay-draft.docx      24K; when essay-draft.docx    "5 days ago"
+when notes.txt          "1 hour ago"                                       # newest
+when todo.txt           "40 days ago"                                      # oldest
+when .download-history  "6 days ago"
+chown student:student ./* ./.download-history   # truncate ran as root
+
+# ---- ~/club: the most recent edit is a hidden file (-a with -t) ---------------
+cd "$H/club"
+when members.txt "14 days ago"
+when .minutes    "3 days ago"
+when agenda.txt  "2 days ago"
+when .budget     "5 hours ago"                                             # newest overall
+
+# ---- ~/case: the challenge ------------------------------------------------------
+cd "$H/case"
+when .note-a "3 days ago"
+when .note-c "1 day ago"
+when .note-b "2 hours ago"           # newest HIDDEN file: piece 1
+when latest.txt "10 minutes ago"     # newest file overall, but not hidden (decoy)
+# log-style filler, so sizes differ and the useful line is last (cat shows it at the bottom)
+filler() { for i in $(seq 1 "$1"); do echo "log line $i: nothing to see here"; done; }
+{ filler 120; echo "Piece 2 of 2:  are_your_friends}"; } > evidence-3.txt  # Sam's biggest: piece 2
+{ filler 50;  echo "Sam's file, but not his biggest. Not this one."; } > evidence-5.txt
+{ filler 220; echo "Biggest file here, but it's Sarah's. Not this one."; } > evidence-7.txt
+chown sam:sam evidence-3.txt evidence-5.txt
+chown sarah:sarah evidence-7.txt
+chmod 644 evidence-*.txt
+when evidence-1.txt "4 days ago"; when evidence-2.txt "4 days ago"
+when evidence-3.txt "6 days ago"; when evidence-5.txt "5 days ago"
+when evidence-7.txt "3 days ago"
+
+# ---- /srv/shared: owners and permissions (-l) -----------------------------------
+cd /srv/shared
+blob poster.png 1240K
+chown root:root /srv/shared && chmod 755 /srv/shared
+chown sam:sam     report.txt  && chmod 644 report.txt   # everyone can read
+chown sam:sam     scores.txt  && chmod 640 scores.txt   # sam + group sam only
+chown sarah:sarah grades.csv  && chmod 600 grades.csv   # only sarah
+chown sarah:sarah poster.png  && chmod 644 poster.png
+chown student:student schedule.txt && chmod 664 schedule.txt
+when report.txt "9 days ago"; when scores.txt "2 days ago"
+when grades.csv "1 day ago";  when poster.png "12 days ago"; when schedule.txt "3 hours ago"
+
+# ---- ~/projects: nested folders for -R, one hidden folder -----------------------
+when "$H/projects/.archive/old-ideas.txt" "400 days ago"   # over 6 months: ls -l shows the year

@@ -1,0 +1,4 @@
+You've inherited Sam's old account files, and they're a mess. Plain `ls` won't
+tell you what's hidden, what's biggest, what's newest, or who owns what. Its flags will.
+
+  Start:  cat README.txt

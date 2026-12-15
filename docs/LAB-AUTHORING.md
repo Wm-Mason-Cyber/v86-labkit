@@ -5,6 +5,10 @@ single machine, `python` for a tool-focused lab, `network` for internet
 access, `ssh` for several machines),
 rename it, and edit. `./labkit.sh build NAME` builds just that lab.
 
+Or let Claude Code draft it: the `make-lab` skill (`.claude/skills/make-lab/`)
+turns an idea or a video transcript into a lab that follows this guide. See
+"Make a lab with Claude" in the top-level README.
+
 ## Folder layout
 
 ```

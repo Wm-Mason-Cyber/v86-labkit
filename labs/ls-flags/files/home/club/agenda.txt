@@ -1,0 +1,4 @@
+Robotics club agenda
+1. Sensor calibration (see projects/robot)
+2. Website update
+3. Budget (Sam has the numbers)
