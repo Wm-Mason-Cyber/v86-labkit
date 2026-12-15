@@ -3,6 +3,11 @@
 Type each command in the terminal. This panel follows along and moves on
 when you've done a step.
 
+**Type commands yourself.** The steps can't be copied: typing them is how
+they stick. In the terminal, **Ctrl+Shift+C** copies and **Ctrl+Shift+V**
+pastes; **Ctrl+C** stops a program. (The **keys** button, top right, keeps
+these handy.)
+
 ## Where are you?
 Every terminal is "standing" in some folder. Ask which one:
 

@@ -192,3 +192,20 @@ practice step that repeats an earlier command from skipping ahead by itself.
 - Nothing reports from inside a full-screen program (`nano`, `less`, the
   `python3` REPL); the panel shows a tip on how to leave it instead.
 - Progress, not proof: a student can print the same sequences. It isn't grading.
+
+---
+
+## 12. Students type commands; the terminal copies like a terminal
+
+**Decision.** The guided-steps panel can't be selected or copied from;
+reaching for a command there shows "type it in yourself" and returns focus to
+the terminal. In the terminal itself, Ctrl+Shift+C copies and Ctrl+Shift+V
+pastes (Ctrl+C stays "stop the program"), with a toast on every copy and
+reminders when someone reaches for Ctrl+C or Ctrl+V. The `hello` lab
+introduces these rules; every lab lists them under **keys**.
+
+**Why.** Typing a command is the practice; pasting it skips the part that
+sticks. Copying *out* of the terminal (an error message, a flag) is a
+legitimate skill, so the terminal behaves like Ghostty or GNOME Terminal
+rather than the browser, whose Ctrl+Shift+C opens the developer tools.
+Rules that apply everywhere are taught once and then kept out of the way.

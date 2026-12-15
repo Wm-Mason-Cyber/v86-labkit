@@ -94,6 +94,9 @@ with one of these words (outside code blocks) are settings:
 - Only the current step is checked, so practice that repeats an earlier command
   can't skip ahead. Students can always **skip** a step or look back.
 - Reload (reset lab) starts the steps over, like the machine.
+- The panel can't be selected or copied from: clicking a command shows "type
+  it in yourself" and puts the cursor back in the terminal. `hello` introduces
+  this rule; other labs leave it to that reminder and the **keys** list.
 
 `./labkit.sh steps NAME` recompiles `steps.md` without rebuilding the lab
 (seconds, not minutes), copies the page into `dist/`, and walks every step

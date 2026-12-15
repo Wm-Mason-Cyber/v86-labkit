@@ -89,7 +89,11 @@
     flex: 1 1 0; min-width: 300px; max-width: 46ch; max-height: 100%; overflow: auto;
     background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
     padding: 10px 14px 12px; font-size: 14px; line-height: 1.55;
+    /* Steps are typed, not copied (see startGuide); the answer box still takes text. */
+    -webkit-user-select: none; user-select: none;
   }
+  #g-answer input { -webkit-user-select: text; user-select: text; }
+  #guide pre { cursor: text; }
   @media (max-width: 980px) {
     .page-lab.guided main { flex-direction: column; align-items: stretch; }
     /* fixed height, so the terminal is sized once and never pushed off screen */
@@ -697,6 +701,21 @@ function startGuide(spec, lab, emulator, term)
         }
     };
     $("g-log").onclick = () => { if(celebrating) { endCelebration(); backToTerminal(); } };
+
+    // Commands in the steps are for typing, not copying: typing them is how they
+    // stick. The panel can't be selected (CSS); copy/cut/drag are refused too, and
+    // reaching for a command sends the student to the terminal with a reminder.
+    const TYPE_IT = "Type it in yourself: that's how commands stick. (The steps can't be copied.)";
+    const guideEl = $("guide");
+    const inAnswer = (e) => e.target.closest && e.target.closest("#g-answer");
+    for(const type of ["copy", "cut", "dragstart"])
+        guideEl.addEventListener(type, (e) => { if(!inAnswer(e)) { e.preventDefault(); toast(TYPE_IT); } });
+    guideEl.addEventListener("pointerdown", (e) => {
+        if(e.target.closest("pre, code") && !inAnswer(e)) { e.preventDefault(); toast(TYPE_IT); backToTerminal(); }
+    });
+    const note = document.createElement("p");
+    note.textContent = "Commands in the steps panel can't be copied: type them in.";
+    $("keys-help").append(note);
 
     // "[  OK  ]" / "[FAILED]", systemd style: brackets plain, the word coloured.
     function logTag(kind, word)
