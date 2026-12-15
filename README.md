@@ -44,10 +44,73 @@ student touches them.
 | `labs/<name>/` | One lab: a `Dockerfile` (users, sudo, files) and `lab.env` (title, RAM, terminal size) |
 | `site/` | The player page (`index.html`: lab list, terminal, Reset) and `fetch-hooks.js` (allowlist, terminal-friendly URLs). No build step, no CDN |
 | `docs/` | `LAB-AUTHORING.md`, `DECISIONS.md` |
+| `.claude/skills/make-lab/` | Claude Code skill that writes a lab from an idea or a video transcript (see [Make a lab with Claude](#make-a-lab-with-claude)) |
 | `.github/workflows/` | `checks.yml` (quick lint on PRs) and `pages.yml` (build and publish on releases) |
 | `build/`, `dist/` | Outputs (git-ignored). Publish `dist/` |
 
-## Writing a lab
+## Make a lab with Claude
+
+This repo includes a [Claude Code](https://claude.com/claude-code) skill,
+`make-lab` (`.claude/skills/make-lab/`), that turns something from your own
+teaching into a finished lab folder: the machine, practice files, student
+instructions, a teacher guide with answers, and a test run.
+
+Open Claude Code in this folder and describe what you want. Two ways to start:
+
+**From an idea.** A sentence or two about what students should be able to do:
+
+> Make a lab on the basics of `ls` flags: `-l`, `-a`, `-h`, `-t`, `-R`. Students
+> should be able to find the newest, the biggest and the hidden files in a messy
+> folder.
+
+> I want a lab where students find files with `find` by name, size and owner,
+> and the last one leads to a flag.
+
+**From a video.** Give it a YouTube link or the transcript, and it builds a
+follow-along lab: it breaks the video into discrete skills, recreates the
+files the video uses, and gives one Part per skill (with the video's
+timestamp) where students type along with the video, then get two or three
+practice runs of their own before moving on.
+
+> Make a follow-along lab for this video: https://www.youtube.com/watch?v=...
+
+> Here's the transcript of the grep tutorial I show in class. Make a lab
+> students can use while they watch. *(paste the transcript)*
+
+To copy a transcript from YouTube: open the video, click **...more** under the
+title, then **Show transcript**, and copy the text with its timestamps. (With a
+link alone, Claude fetches the captions only if `yt-dlp` is installed.)
+
+What happens next:
+
+1. Claude reads `docs/LAB-AUTHORING.md` and the existing labs, asks at most a
+   few questions, and shows you a plan: the skills, the practice for each, what
+   goes on the machine, and anything the idea or video needs that a browser lab
+   can't do (GUI apps, other operating systems) with what it will do instead.
+2. After you OK the plan, it writes `labs/NAME/` and adds the lab to the table
+   below.
+3. It builds and tests the lab (`./labkit.sh build NAME`, `check`, then `run`
+   with each step's commands) and tells you what it tested and what it
+   couldn't (interactive steps like `nano`).
+4. Try it yourself: `./labkit.sh serve`, then `http://localhost:8000/?lab=NAME`.
+   Ask for changes in plain words ("make Part 2 harder", "add a third user").
+
+Review the student `README.txt` and teacher `README.md` before class: they're
+a strong draft, and you know your students.
+
+**Adding it to this site:** put the lab on a branch and open a pull request.
+When it's merged, the next release publishes it (see [Hosting](#hosting)).
+
+**Your own site instead:** fork this repository on GitHub, make labs in your
+fork (the skill comes with it), and follow [Hosting](#hosting) to publish your
+fork with GitHub Pages. Your site then has only the labs in your fork's
+`labs/` folder; delete the ones you don't want.
+
+**Using the skill in another copy of labkit:** the skill is a folder; copy
+`.claude/skills/make-lab/` into that repo's `.claude/skills/`. It reads
+labkit's own docs as it works, so it only makes sense inside a labkit repo.
+
+## Writing a lab by hand
 
 Copy `labs/hello`. A lab folder holds:
 
