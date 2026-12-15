@@ -150,6 +150,32 @@
   .g-actions .key.primary { border-color: var(--purple); color: var(--purple); }
   .g-back { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
   .g-done-all { color: var(--green); }
+  /* ---- toast: a short note over the terminal ("Copied to clipboard") ---------- */
+  #terminal { position: relative; }
+  .toast {
+    position: absolute; left: 50%; bottom: 18px; z-index: 5; transform: translate(-50%, 8px);
+    max-width: calc(100% - 40px); padding: 7px 16px; border-radius: 14px;
+    background: var(--line); color: var(--fg); border: 1px solid var(--comment);
+    box-shadow: 0 6px 20px rgb(0 0 0 / .45); font: 14px/1.4 var(--mono);
+    opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast kbd { font: inherit; color: var(--yellow); }
+  .toast .icon { color: var(--green); margin-right: .7ch; }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+  /* ---- keys: the always-on rules, one click away --------------------------- */
+  #keys-help {
+    position: absolute; right: 18px; top: 52px; z-index: 10; width: min(46ch, calc(100vw - 36px));
+    background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+    box-shadow: 0 8px 28px rgb(0 0 0 / .5); padding: 10px 14px; font-size: 14px;
+  }
+  #keys-help h2 { margin: 0 0 6px; font-size: 14px; color: var(--comment); font-weight: 400; }
+  #keys-help h2::before { content: "# "; }
+  #keys-help dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 2ch; margin: 0; }
+  #keys-help dt { color: var(--yellow); white-space: nowrap; }
+  #keys-help dd { margin: 0; }
+  #keys-help p { margin: 8px 0 0; color: var(--muted); }
 
   /* errors read as command output, with a way out */
   .err { margin: 6px 0; white-space: pre-wrap; }
@@ -226,6 +252,7 @@
   <span class="grow"></span>
   <span id="status" role="status" aria-live="polite"></span>
   <span class="keys">
+    <button class="key" id="keys" hidden aria-expanded="false" aria-controls="keys-help" title="Copy, paste and other keys in this terminal">keys</button>
     <button class="key" id="reset" hidden title="Throw away changes and start this lab fresh">reset lab</button>
     <a class="key" id="home" href="./" hidden>all labs</a>
   </span>
@@ -266,6 +293,18 @@
       <p class="g-back" id="g-back" hidden></p>
     </article>
   </aside>
+  <section id="keys-help" hidden aria-label="Keys in this terminal">
+    <h2>keys in this terminal</h2>
+    <dl>
+      <dt>Ctrl+Shift+C</dt><dd>copy the text you selected with the mouse</dd>
+      <dt>Ctrl+Shift+V</dt><dd>paste</dd>
+      <dt>Ctrl+C</dt><dd>stop the running program (it does <em>not</em> copy here)</dd>
+      <dt>Tab</dt><dd>finish a file or command name for you</dd>
+      <dt>&uarr; / &darr;</dt><dd>bring back earlier commands</dd>
+      <dt>Ctrl+L</dt><dd>clear the screen</dd>
+    </dl>
+    <p>On a Mac, Cmd+C and Cmd+V copy and paste too.</p>
+  </section>
 </main>
 <footer>
   <!-- EDIT: the project's message (still being workshopped) -->
@@ -515,6 +554,8 @@ async function startLab(name)
         fontFamily: MONO, theme: DRACULA,
     });
     term.open($("terminal"));
+    setUpClipboard(term);
+    setUpKeysHelp();
     term.write("\x1b[38;2;98;114;164mLoading lab...\x1b[0m\r\n");
     fitTerminal(term);
     let fitTimer;
@@ -552,6 +593,7 @@ async function startLab(name)
     });
     window.emulator = emulator;   // handy in DevTools
     const guide = stepsSpec ? startGuide(stepsSpec, lab, emulator, term) : null;
+    window.term = term;
     // fetch backend: terminal hints (e.g. wttr.in) and the lab's allowlist.
     if(net.device && net.device.relay_url === "fetch")
         LabkitFetch.wrapAdapterWhenCreated(emulator, (a) => LabkitFetch.hookFetch(a, { allow, corsProxy: net.device.cors_proxy }));
@@ -825,6 +867,71 @@ function startGuide(spec, lab, emulator, term)
     }
     render();
     return tracker;
+}
+
+// ---- copy and paste --------------------------------------------------------------
+// Terminals copy with Ctrl+Shift+C because Ctrl+C means "stop the program". In a
+// browser, Ctrl+Shift+C opens the developer tools instead, so take it over while
+// the terminal has focus. xterm.js already copies its selection on the browser's
+// copy command (Cmd+C on a Mac, the context menu), so trigger that; every copy
+// shows a toast, like Ghostty's.
+function setUpClipboard(term)
+{
+    let pasteHinted = false;
+    const box = $("terminal");
+    box.addEventListener("copy", () => {
+        if(term.hasSelection()) toast("Copied to clipboard", "\u2398");
+    });
+    term.attachCustomKeyEventHandler((e) => {
+        if(e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+        const key = e.key.toLowerCase();
+        if(e.shiftKey && key === "c")
+        {
+            e.preventDefault();   // not the developer tools
+            if(!term.hasSelection()) { toast("Select some text with the mouse first, then <kbd>Ctrl+Shift+C</kbd>."); return false; }
+            if(!document.execCommand("copy"))   // runs xterm.js's copy handler (and our toast)
+                navigator.clipboard?.writeText(term.getSelection()).then(() => toast("Copied to clipboard", "\u2398"));
+            return false;
+        }
+        // Let the browser paste: xterm.js takes the paste event and types it in.
+        if(e.shiftKey && key === "v") return false;
+        if(!e.shiftKey && key === "c" && term.hasSelection())
+            toast("<kbd>Ctrl+C</kbd> stops programs here. To copy, use <kbd>Ctrl+Shift+C</kbd>.");
+        // Ctrl+V still goes to the program (nano: next page), but say once how to paste.
+        if(!e.shiftKey && key === "v" && !pasteHinted)
+        {
+            pasteHinted = true;
+            toast("To paste here, use <kbd>Ctrl+Shift+V</kbd>.");
+        }
+        return true;
+    });
+}
+
+let toastTimer;
+function toast(html, icon)
+{
+    let el = document.querySelector("#terminal > .toast");
+    if(!el)
+    {
+        el = document.createElement("div");
+        el.className = "toast";
+        el.setAttribute("role", "status");
+        $("terminal").append(el);
+    }
+    el.innerHTML = (icon ? `<span class="icon" aria-hidden="true">${icon}</span>` : "") + html;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), Math.max(1600, html.length * 45));
+}
+
+function setUpKeysHelp()
+{
+    const button = $("keys"), help = $("keys-help");
+    button.hidden = false;
+    const show = (open) => { help.hidden = !open; button.setAttribute("aria-expanded", String(open)); };
+    button.onclick = (e) => { e.stopPropagation(); show(help.hidden); };
+    document.addEventListener("click", (e) => { if(!help.hidden && !help.contains(e.target)) show(false); });
+    document.addEventListener("keydown", (e) => { if(e.key === "Escape" && !help.hidden) show(false); });
 }
 
 function welcomeText(lab, motd)

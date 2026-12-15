@@ -265,6 +265,13 @@ terminal: an agnoster-style powerline prompt at the top, the lab list as
 device (no web-font downloads to get blocked). The footer message is marked
 `EDIT` in the HTML.
 
+**Copy and paste** work like a desktop terminal: **Ctrl+Shift+C** copies the
+mouse selection (instead of opening the browser's developer tools) and
+**Ctrl+Shift+V** pastes; **Ctrl+C** stays "stop the program". Each copy shows
+a small "Copied to clipboard" toast, and the toast also explains when someone
+presses Ctrl+C on a selection or Ctrl+V to paste. The **keys** button in the
+header lists these; the `hello` lab's welcome introduces them.
+
 ## Good to know
 
 - **Snapshots must be restored with the same RAM and VGA sizes** they were made

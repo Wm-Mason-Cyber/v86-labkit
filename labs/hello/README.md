@@ -28,6 +28,14 @@ Nothing here leaves the browser tab, and every lab resets to the same snapshot
 on reload, so a weak password in a lab can't hurt anything. **Never** reuse this
 pattern on a real system.
 
+## Copy and paste
+
+The welcome text introduces the terminal's keys, worth saying out loud on day
+one: **Ctrl+Shift+C** copies, **Ctrl+Shift+V** pastes, and **Ctrl+C** stops a
+running program (it never copies in a terminal). The page shows a reminder
+whenever a student reaches for Ctrl+C or Ctrl+V, and the **keys** button (top
+right) lists them in every lab.
+
 ## What the student does
 
 1. `pwd`, `ls`, then `ls -a` to find `.hidden_note`.
