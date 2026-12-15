@@ -3,3 +3,6 @@ Nothing you do here can break anything: Reset lab puts it back the way it was.
 
   Goal: find the hidden note, then get into /srv/vault.
   Start: cat README.txt
+
+  Copy: select with the mouse, then Ctrl+Shift+C.  Paste: Ctrl+Shift+V.
+  Ctrl+C doesn't copy here: it stops a running program. (More under "keys", top right.)
