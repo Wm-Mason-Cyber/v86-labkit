@@ -104,7 +104,6 @@
   .g-dot.skipped { background: var(--comment); }
   .g-dot.current { background: var(--purple); }
   .g-dot.viewing { outline: 2px solid var(--fg); outline-offset: 1px; }
-  .g-flash { color: var(--green); min-height: 1.4em; font-size: 13px; }
   #g-intro { color: var(--muted); }
   #g-title { font-size: 15px; margin: 4px 0 6px; color: var(--pink); }
   #g-title .state { color: var(--green); font-weight: 400; margin-left: .6ch; }
@@ -126,8 +125,26 @@
     flex: 1; min-width: 12ch; font: inherit; color: var(--fg); background: var(--bg-deep);
     border: 1px solid var(--line); border-radius: 3px; padding: 3px 8px;
   }
+  .g-ps { color: var(--green); font-weight: 700; }
   #g-answer-msg { flex-basis: 100%; font-size: 13px; }
-  #g-answer-msg.no { color: var(--red); }
+  #g-answer-msg:empty { display: none; }
+  /* A finished step reads like a boot log:  [  OK  ] Finished ... / Starting ... */
+  #g-log {
+    margin: 10px 0 0; padding: 6px 10px; background: var(--bg-deep); border-radius: 3px;
+    font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer;
+  }
+  #g-log:empty { display: none; }
+  #g-log .l-cmd .g-ps { margin-right: 1ch; }
+  .tag-ok b { color: var(--green); }
+  .tag-fail b { color: var(--red); }
+  #g-log .l-start { color: var(--muted); }
+  #g-log .l-target { color: var(--green); font-weight: 700; }
+  #g-log .typing::after { content: "\2588"; color: var(--fg); }
+  .g-dot.just { animation: g-pop .6s ease-out; }
+  @keyframes g-pop {
+    40% { transform: scale(1.7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 35%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) { .g-dot.just { animation: none; } }
   .g-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .g-actions .key { font-size: 13px; }
   .g-actions .key.primary { border-color: var(--purple); color: var(--purple); }
@@ -226,7 +243,6 @@
   <div id="terminal" hidden></div>
   <aside id="guide" hidden aria-label="Lab steps">
     <div class="g-head"><span id="g-count"></span><span class="g-dots" id="g-dots"></span></div>
-    <div class="g-flash" id="g-flash" aria-live="polite"></div>
     <div id="g-intro"></div>
     <article id="g-step">
       <h2 id="g-title"></h2>
@@ -235,10 +251,12 @@
       <p class="g-note g-tip" id="g-tip" hidden></p>
       <div id="g-body"></div>
       <form id="g-answer" hidden autocomplete="off">
-        <input id="g-answer-input" aria-label="Your answer" placeholder="your answer">
+        <span class="g-ps" aria-hidden="true">answer&gt;</span>
+        <input id="g-answer-input" aria-label="Your answer" placeholder="type it here">
         <button class="key" type="submit">check</button>
         <span id="g-answer-msg" aria-live="polite"></span>
       </form>
+      <div id="g-log" aria-live="polite" title="Click to go on"></div>
       <div id="g-hints"></div>
       <div class="g-actions">
         <button class="key primary" id="g-next" type="button" hidden>next</button>
@@ -596,7 +614,10 @@ function startGuide(spec, lab, emulator, term)
         onChange: () => render(),
     });
     window.labSteps = tracker;   // handy in DevTools
-    let view = 0, shownHints = 0, flashTimer;
+    let view = 0, shownHints = 0;
+    // While a finished step is "celebrated" the panel stays on it, prints a short
+    // boot-log, then moves to the next step. { step, timer, typing }
+    let celebrating = null;
     const backToTerminal = () => term.focus();
 
     $("g-intro").innerHTML = spec.intro;
@@ -612,7 +633,8 @@ function startGuide(spec, lab, emulator, term)
     });
 
     $("g-next").onclick = () => {
-        if(view === tracker.current) tracker.next(false);
+        if(celebrating) endCelebration();
+        else if(view === tracker.current) tracker.next(false);
         else { view = Math.min(view + 1, spec.steps.length - 1); shownHints = 0; render(); }
         backToTerminal();
     };
@@ -621,19 +643,95 @@ function startGuide(spec, lab, emulator, term)
     $("g-answer").onsubmit = (e) => {
         e.preventDefault();
         const input = $("g-answer-input");
-        if(tracker.answer(input.value)) { input.value = ""; backToTerminal(); }
+        const said = input.value.trim();
+        if(!said) return;
+        if(tracker.answer(said)) { input.value = ""; backToTerminal(); }
         else
         {
-            $("g-answer-msg").textContent = "Not quite. Check again in the terminal.";
-            $("g-answer-msg").className = "no";
+            const msg = $("g-answer-msg");
+            msg.textContent = "";
+            msg.append(logTag("fail", "FAILED"), " \u201c" + said + "\u201d isn't it. Look again in the terminal.");
+            input.select();
         }
     };
+    $("g-log").onclick = () => { if(celebrating) { endCelebration(); backToTerminal(); } };
 
-    function flash(text)
+    // "[  OK  ]" / "[FAILED]", systemd style: brackets plain, the word coloured.
+    function logTag(kind, word)
     {
-        $("g-flash").textContent = text;
-        clearTimeout(flashTimer);
-        flashTimer = setTimeout(() => { $("g-flash").textContent = ""; }, 4000);
+        const t = document.createElement("span");
+        t.className = "tag-" + kind;
+        const b = document.createElement("b");
+        b.textContent = word;
+        t.append("[", b, "]");
+        return t;
+    }
+
+    function celebrate(i)
+    {
+        if(celebrating) { clearTimeout(celebrating.timer); clearInterval(celebrating.typing); }
+        const st = tracker.steps[i], step = spec.steps[i];
+        celebrating = { step: i };
+        view = i;
+        shownHints = 0;
+        const log = $("g-log");
+        log.textContent = "";
+        const lines = [];   // [element, text typed into it]
+        const line = (cls, ...parts) => {
+            const div = document.createElement("div");
+            div.className = cls;
+            const text = document.createElement("span");
+            div.append(...parts, text);
+            log.append(div);
+            return text;
+        };
+        const proof = st.answer != null ? "answer " + st.answer : st.command;
+        if(proof)
+        {
+            const ps = document.createElement("span");
+            ps.className = "g-ps";
+            ps.textContent = "$";
+            lines.push([line("l-cmd", ps), proof]);
+        }
+        lines.push([line("l-ok", logTag("ok", "  OK  "), " "), "Finished " + step.title + "."]);
+        if(tracker.finished) lines.push([line("l-target"), "Reached target Lab complete."]);
+        else lines.push([line("l-start"), "         Starting " + spec.steps[tracker.current].title + "..."]);
+        log.querySelectorAll("div").forEach((d) => { d.hidden = true; });
+
+        // Type it out a line at a time (all at once with reduced motion).
+        const hold = tracker.finished ? null : 1400;
+        const done = () => { if(hold !== null) celebrating.timer = setTimeout(endCelebration, hold); };
+        if(reduceMotion)
+        {
+            for(const [el, text] of lines) { el.textContent = text; el.parentNode.hidden = false; }
+            done();
+            return;
+        }
+        let li = 0, ci = 0;
+        celebrating.typing = setInterval(() => {
+            const [el, text] = lines[li];
+            el.parentNode.hidden = false;
+            el.classList.add("typing");
+            ci = Math.min(ci + 2, text.length);
+            el.textContent = text.slice(0, ci);
+            if(ci >= text.length)
+            {
+                el.classList.remove("typing");
+                li++; ci = 0;
+                if(li >= lines.length) { clearInterval(celebrating.typing); done(); }
+            }
+        }, 12);
+        log.scrollIntoView({ block: "nearest" });
+    }
+
+    function endCelebration()
+    {
+        if(!celebrating) return;
+        clearTimeout(celebrating.timer);
+        clearInterval(celebrating.typing);
+        celebrating = null;
+        if(!tracker.finished) { $("g-log").textContent = ""; view = tracker.current; }
+        render();
     }
 
     let lastCurrent = 0;
@@ -643,18 +741,28 @@ function startGuide(spec, lab, emulator, term)
         // A step just finished: follow the student to the next one.
         if(tracker.current !== lastCurrent)
         {
-            if(view === lastCurrent || view < tracker.current) { view = Math.min(tracker.current, n - 1); shownHints = 0; }
-            if(tracker.lastDone !== null && !tracker.steps[tracker.lastDone].skipped)
-                flash("\u2713 done: " + spec.steps[tracker.lastDone].title);
-            $("g-answer-msg").textContent = "";
+            const was = lastCurrent, justDone = tracker.lastDone;
             lastCurrent = tracker.current;
+            $("g-answer-msg").textContent = "";
+            const following = view === was || view < tracker.current || celebrating;
+            if(following && justDone !== null && !tracker.steps[justDone].skipped)
+            {
+                celebrate(justDone);
+                const dot = dots[justDone];
+                dot.classList.remove("just");
+                void dot.offsetWidth;   // restart the animation
+                setTimeout(() => dot.classList.add("just"), 0);
+                dot.onanimationend = () => dot.classList.remove("just");
+            }
+            else if(following) { if(celebrating) endCelebration(); view = Math.min(tracker.current, n - 1); shownHints = 0; }
         }
         const finished = tracker.finished;
         $("g-count").textContent = finished ? "all steps done" : "step " + (tracker.current + 1) + " of " + n;
         dots.forEach((d, i) => {
             const st = tracker.steps[i];
             d.className = "g-dot" + (st.done ? (st.skipped ? " skipped" : " done") : "")
-                + (i === tracker.current ? " current" : "") + (i === view ? " viewing" : "");
+                + (i === tracker.current ? " current" : "") + (i === view ? " viewing" : "")
+                + (d.classList.contains("just") ? " just" : "");
         });
         $("g-intro").hidden = view !== 0 || !spec.intro;
 
@@ -673,7 +781,8 @@ function startGuide(spec, lab, emulator, term)
         $("g-body").innerHTML = step.html;
 
         $("g-answer").hidden = !(isCurrent && step.answers.length && !st.answered);
-        $("g-where").hidden = !(isCurrent && tracker.where);
+        $("g-where").hidden = !(isCurrent && tracker.where) || !!celebrating;
+        $("g-log").hidden = !(celebrating && view === celebrating.step);
         $("g-where").textContent = tracker.where || "";
         $("g-tip").hidden = !tracker.tip;
         $("g-tip").textContent = tracker.tip || "";
@@ -688,13 +797,21 @@ function startGuide(spec, lab, emulator, term)
         });
         $("g-hint").hidden = st.done || shownHints >= step.hints.length;
         $("g-hint").textContent = shownHints ? "another hint" : "hint";
-        $("g-next").hidden = !(isCurrent ? reading : view < n - 1);
-        $("g-next").textContent = isCurrent ? "next" : "next step";
-        $("g-skip").hidden = !isCurrent || reading || finished;
+        if(celebrating)
+        {
+            $("g-next").hidden = finished;
+            $("g-next").textContent = "continue \u25b8";
+        }
+        else
+        {
+            $("g-next").hidden = !(isCurrent ? reading : view < n - 1);
+            $("g-next").textContent = isCurrent ? "next" : "next step";
+        }
+        $("g-skip").hidden = !isCurrent || reading || finished || !!celebrating;
 
         const back = $("g-back");
         back.textContent = "";
-        if(!isCurrent && !finished)
+        if(!isCurrent && !finished && !celebrating)
         {
             const a = document.createElement("a");
             a.href = "#";

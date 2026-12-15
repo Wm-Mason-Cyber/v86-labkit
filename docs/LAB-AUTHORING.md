@@ -88,6 +88,9 @@ with one of these words (outside code blocks) are settings:
 - All `done:` lines must hold after the **same** command. With both `done:` and
   `answer:`, both are needed.
 - A step with neither is a reading step: it has a **next** button.
+- When a step is done the panel stays on it for a moment and prints a short
+  boot-log (`$ ls -a club` / `[  OK  ] Finished Hidden files.` / `Starting ...`),
+  then moves on (click it to move on sooner). A wrong answer prints `[FAILED]`.
 - Only the current step is checked, so practice that repeats an earlier command
   can't skip ahead. Students can always **skip** a step or look back.
 - Reload (reset lab) starts the steps over, like the machine.

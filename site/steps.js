@@ -84,7 +84,9 @@ class Tracker
     constructor(spec, options = {})
     {
         this.spec = spec;
-        this.steps = spec.steps.map(() => ({ done: false, rulesMet: false, answered: false, skipped: false }));
+        // command / answer: what finished the step (the page echoes it back)
+        this.steps = spec.steps.map(() => ({ done: false, rulesMet: false, answered: false, skipped: false,
+                                             command: null, answer: null }));
         this.readFile = options.readFile || (async () => null);
         this.mainHost = options.mainHost || null;
         this.onChange = options.onChange || (() => {});
@@ -171,7 +173,10 @@ class Tracker
             const st = this.steps[this.current];
             const step = this.spec.steps[this.current];
             if(!st.rulesMet && step.rules.length && await this._rulesHold(step.rules, last))
+            {
                 st.rulesMet = true;
+                st.command = last ? last.line : null;
+            }
             this._maybeFinish();
         }
         this.where = this.finished ? null : this._whereMessage(this.spec.steps[this.current].where);
@@ -257,6 +262,7 @@ class Tracker
         const norm = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
         if(!step.answers.some((a) => norm(a) === norm(text))) return false;
         this.steps[this.current].answered = true;
+        this.steps[this.current].answer = text.trim();
         this._maybeFinish();
         this.onChange();
         return true;
