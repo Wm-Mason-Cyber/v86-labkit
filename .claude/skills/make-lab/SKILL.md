@@ -122,6 +122,13 @@ Conventions that matter:
   time, not with a `SyntaxError`, unless the lesson is about syntax errors (then
   put them in a subfolder or give them another extension so CI ignores them,
   and note that in the teacher guide).
+- Files a `RUN` step creates (with `truncate`, `echo >`, `touch`) belong to
+  `root` even inside `/home/student`; `chown` them, or `ls -l` will show
+  `root root` where students expect their own name.
+- Practice that depends on sizes or dates: set them in a small script the
+  Dockerfile copies in and runs (`truncate -s 4300K`, `touch -d "2 days ago"`),
+  and see `labs/ls-flags/make-world`. Relative dates stay correct because the
+  snapshot's clock starts at build time.
 - Scripts you add must be executable (`chmod +x` in the Dockerfile or
   `COPY --chmod=755`).
 

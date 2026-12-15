@@ -149,6 +149,7 @@ Each lab gets a `README.md` for teachers (accounts, steps, discussion points).
 | Lab | Network | What it shows |
 | --- | --- | --- |
 | `hello` | offline | `ls -a`, hidden files, `su`, `sudo`, permissions |
+| `ls-flags` | offline | `ls -a -l -h -t -r -S -R -d`: hidden files, owners, sizes, newest/biggest, combining flags |
 | `network` | `fetch` (allowlisted) | `ip`, DNS, `ping`, `curl`, downloads, out-of-bounds sites, and `net-check` to test a school's network |
 | `ssh` | offline | A second machine, `server`: `ssh`, `scp`, host keys, `sudo` on a remote box |
 | `python` | offline | Python without IDLE: the `>>>` shell, `nano`, running files, tracebacks, arguments, `#!` |

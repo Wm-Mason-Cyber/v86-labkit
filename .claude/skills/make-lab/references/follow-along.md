@@ -19,6 +19,8 @@ Use what the teacher gives you, in this order of preference:
    ```
 
    Also note the video's title and length (`yt-dlp --print title --print duration_string URL`).
+   YouTube often refuses caption downloads from scripts (`HTTP Error 429`)
+   even when the title and length come through.
    If `yt-dlp` isn't available or fails, don't guess the video's contents.
    Ask the teacher to copy the transcript: on YouTube, open the video, click
    **...more** under the title, then **Show transcript**, and copy the panel's
