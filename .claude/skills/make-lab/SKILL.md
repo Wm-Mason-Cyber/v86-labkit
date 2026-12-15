@@ -106,6 +106,7 @@ names. Match the voice and layout of the existing labs.
 | `lab.env` | `TITLE`, `DESCRIPTION` (one line for the lab list), `LAB_HOSTNAME`, `MEMORY_MB=256`, `COLS=100`, `ROWS=30`, `NETWORK=none` unless needed. Plain shell syntax: quote values with spaces |
 | `motd.txt` | Two to five lines: where they are, the goal, and `Start:  cat README.txt`. Keep within the terminal width |
 | `files/home/README.txt` | **Student** instructions. Title with `===` underline, numbered steps grouped in Parts, commands aligned in a right-hand column, a `Questions` section, and the closing line `You are \`student\` (password: studentpass).` Plain ASCII, lines under `COLS` wide |
+| `steps.md` | **Guided steps** for the panel beside the terminal: the same steps as `README.txt`, one `## Step` per guided step and per practice rep. Format in `docs/LAB-AUTHORING.md`, "Guided steps" |
 | `README.md` | **Teacher** guide: what the lab teaches and for whom, an accounts table (every machine, user, password, sudo), what's installed, what the student does, **answers** to every question and practice rep, discussion points, how anything unusual is set up, and a `Files` list |
 | `files/...` | Practice material the Dockerfile copies in |
 
@@ -129,6 +130,14 @@ Conventions that matter:
   Dockerfile copies in and runs (`truncate -s 4300K`, `touch -d "2 days ago"`),
   and see `labs/ls-flags/make-world`. Relative dates stay correct because the
   snapshot's clock starts at build time.
+- In `steps.md`, give **every** checked step `try:` lines that complete it
+  (the exact solution commands; a password prompt takes the next `try:`).
+  Prefer `done: command` for "run this" steps, `done: output` when the proof is
+  what appears, `answer:` for practice questions, and `where:` whenever a step
+  needs a particular machine, user or folder. Command regexes should accept
+  flags in any order and separate (`-l -a`) or combined (`-la`): use lookaheads
+  as in `labs/ls-flags/steps.md`. For answer steps, the `try:` output must
+  contain the answer literally (count with `| wc -l` rather than by eye).
 - Scripts you add must be executable (`chmod +x` in the Dockerfile or
   `COPY --chmod=755`).
 
@@ -144,7 +153,12 @@ python3 -m py_compile labs/NAME/files/home/*.py  # only if the lab has .py files
 ./labkit.sh build NAME                           # builds just this lab plus the site
 ./labkit.sh check NAME                           # boots the snapshot, runs a command
 ./labkit.sh run NAME 'cat README.txt' 'ls -la'   # try the student's steps
+./labkit.sh steps NAME                           # every guided step completes with its try: lines
 ```
+
+`./labkit.sh steps NAME` recompiles `steps.md` without rebuilding, so iterate
+on it freely. A failing step prints its rules and the output it saw; fix the
+rule or the `try:` lines, not the lab, unless the lab is wrong.
 
 Walk the student's path with `./labkit.sh run NAME 'cmd1' 'cmd2' ...`: every
 command in `README.txt` and the answer to every practice rep. Read the output

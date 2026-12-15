@@ -108,5 +108,11 @@ RUN printf '%s\n' \
         'fi' \
         > /etc/profile.d/zz-v86-lab.sh
 
+# Guided steps: every interactive shell reports each command to the page
+# (invisible OSC 777 sequences; see labkit-hook.bash and site/steps.js).
+COPY labkit-hook.bash /etc/labkit-hook.bash
+RUN printf '\n# labkit: report commands to the web page (guided steps)\n[ -r /etc/labkit-hook.bash ] && . /etc/labkit-hook.bash\n' \
+        >> /etc/bash.bashrc
+
 # UTF-8 everywhere without generating locales (C.UTF-8 ships with libc).
 RUN echo 'LANG=C.UTF-8' > /etc/default/locale

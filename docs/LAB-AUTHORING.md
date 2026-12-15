@@ -18,6 +18,7 @@ labs/NAME/
   motd.txt             welcome text above the prompt when the lab opens
   README.md            TEACHER guide: machines, accounts, steps, discussion, setup notes
   files/home/README.txt  STUDENT instructions (they `cat README.txt` in the terminal)
+  steps.md             optional: GUIDED STEPS shown beside the terminal (see below)
   files/...            anything else the Dockerfile copies in
 ```
 
@@ -33,7 +34,69 @@ labs/NAME/
 - [ ] **Student instructions** (`files/home/README.txt`): numbered steps + questions.
 - [ ] **Teacher guide** (`README.md`): table of every machine/address/user/password,
       what students do, discussion points, and how anything unusual is set up.
+- [ ] **Guided steps** (`steps.md`, optional): every checked step has `try:` lines,
+      and `./labkit.sh steps NAME` passes.
 - [ ] Smoke test: `./labkit.sh check NAME`, then try the steps with `./labkit.sh run NAME 'command' ...`
+
+## Guided steps (`steps.md`)
+
+With a `steps.md`, the lab page shows a panel beside the terminal with one step
+at a time. It follows what the student types and moves on by itself when a step
+is done; it nudges them when they're on the wrong machine, user or folder; and
+it shows how to leave `nano`, `less` or `python3` while they're in one. Labs
+without `steps.md` look as before. How it works: docs/DECISIONS.md #11.
+
+```markdown
+# ls flags                      (ignored: the panel uses TITLE)
+
+Text here is shown above step 1.
+
+## Hidden files (-a)
+Names that start with a dot are hidden. Show everything:
+
+    ls -a club
+
+done: command ^ls(?=.*\s-\S*a).*\sclub/?$
+hint: The flag goes between ls and the folder.
+try: ls -a club
+
+## The code word
+One of club's hidden files holds a code word. What is it?
+
+answer: SPROCKET
+try: cat club/.minutes
+```
+
+Each `## Heading` starts a step. Everything else is the step's text, in
+Markdown: paragraphs, `code`, `**bold**`, `*italics*`, `[links](https://...)`,
+lists, and code blocks (indented four spaces, or fenced with three backticks). Lines that start
+with one of these words (outside code blocks) are settings:
+
+| Line | Meaning |
+| --- | --- |
+| `done: command REGEX` | The last command line matches (JavaScript regex; `^ls\b`). Check several flags in any order with lookaheads: `^ls(?=.*\s-\S*l)(?=.*\s-\S*a)` |
+| `done: output TEXT` | The last command's output contains TEXT (colours removed) |
+| `done: success` | The last command exited with status 0 |
+| `done: cwd ~/club` | The student is in that folder |
+| `done: user ta` / `done: host server` | The student is that user, on that machine |
+| `done: file ~/greet.py` | The file exists; add `contains TEXT` to check inside it. On a lab machine, paths are that machine's |
+| `answer: TEXT` | Shows an answer box. Any `answer:` line is accepted; case and extra spaces don't matter |
+| `hint: TEXT` | Hidden until the student asks; several are shown one at a time |
+| `where: host server` / `user sam` / `cwd ~/club` | A yellow "this step happens on server (you're on workstation)" note when they're not there |
+| `try: COMMAND` | Not shown. What `./labkit.sh steps` types to test the step (a password prompt takes the next `try:` line) |
+
+- All `done:` lines must hold after the **same** command. With both `done:` and
+  `answer:`, both are needed.
+- A step with neither is a reading step: it has a **next** button.
+- Only the current step is checked, so practice that repeats an earlier command
+  can't skip ahead. Students can always **skip** a step or look back.
+- Reload (reset lab) starts the steps over, like the machine.
+
+`./labkit.sh steps NAME` recompiles `steps.md` without rebuilding the lab
+(seconds, not minutes), copies the page into `dist/`, and walks every step
+headlessly with its `try:` lines, failing any step that doesn't complete and,
+for answer steps, any whose answer didn't appear in the output. A typo in a
+setting fails the build with its line number.
 
 ## `lab.env`
 

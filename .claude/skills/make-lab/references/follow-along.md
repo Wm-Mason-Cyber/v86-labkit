@@ -96,6 +96,13 @@ Part 3: details with ls -l                                (video 4:12)
 The top of the student `README.txt` names the video (title and link, if the
 teacher gave one) and says to pause the video at each "Your turn".
 
+## Guided steps for a video
+
+In `steps.md`, title each step with its timestamp so the panel matches the
+video: `## 4:12 Details with ls -l`. Follow-along steps get `done: command`
+rules; "Your turn" reps get `answer:` or `done:` rules with fading hints;
+watch-only parts become reading steps (no rules, just a **next** button).
+
 ## Teacher guide extras
 
 In `README.md`, add:

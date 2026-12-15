@@ -4,6 +4,7 @@
 #   ./labkit.sh build [LAB...]   build toolchain + base, then each lab (default: all in labs/)
 #   ./labkit.sh run LAB 'cmd'... restore LAB's snapshot headlessly and run commands
 #   ./labkit.sh check [LAB...]   smoke test: each built lab restores and runs a command
+#   ./labkit.sh steps LAB        recompile LAB's steps.md (no rebuild) and test each step
 #   ./labkit.sh serve [PORT]     serve dist/ at http://localhost:PORT (default 8000)
 #   ./labkit.sh shell            open a shell in the toolchain container
 #   ./labkit.sh clean            remove build/ and dist/
@@ -113,6 +114,20 @@ case "$cmd" in
                 -- 'echo labkit-check-$((6*7))' || failed=1
         done
         [ "$failed" = 0 ] && say "all labs passed" || { say "some labs FAILED"; exit 1; }
+        ;;
+    steps)
+        # Guided steps change often while writing a lab; recompiling them doesn't
+        # need a new snapshot. Then walk them headlessly with their try: lines.
+        lab="${1:?usage: ./labkit.sh steps LAB}"
+        [ -f "labs/$lab/steps.md" ] || { echo "labs/$lab has no steps.md"; exit 1; }
+        [ -f "dist/labs/$lab/lab.json" ] || { echo "build the lab first: ./labkit.sh build $lab"; exit 1; }
+        say "steps '$lab': compile"
+        in_toolchain sh -c 'node /work/toolchain/bin/labkit-steps.mjs "labs/$1/steps.md" "dist/labs/$1/steps.json" &&
+            node -e "const f=process.argv[1], j=require(f); j.steps=\"steps.json\";
+                     require(\"fs\").writeFileSync(f, JSON.stringify(j, null, 2))" "/work/dist/labs/$1/lab.json" &&
+            cp -r /work/site/. /work/dist/' _ "$lab"
+        say "steps '$lab': test"
+        in_toolchain node /work/toolchain/bin/labkit-run.mjs --lab "$lab" --steps
         ;;
     serve)
         port="${1:-8000}"

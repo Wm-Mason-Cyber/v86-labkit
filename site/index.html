@@ -10,6 +10,7 @@
 <script src="vendor/xterm/xterm.js"></script>
 <script src="engine/libv86.js"></script>
 <script src="fetch-hooks.js"></script>
+<script src="steps.js"></script>
 <style>
   /* Dracula (draculatheme.com), the palette the terminal uses too. */
   :root {
@@ -80,6 +81,58 @@
     display: inline-block; background: var(--bg); padding: 10px 12px;
     border: 1px solid var(--line); border-radius: 4px;
   }
+
+  /* ---- guided steps: a panel beside the terminal (labs with steps.md) -------- */
+  .page-lab.guided main { display: flex; gap: 14px; align-items: flex-start; }
+  .page-lab.guided #terminal { flex: none; }
+  #guide {
+    flex: 1 1 0; min-width: 300px; max-width: 46ch; max-height: 100%; overflow: auto;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+    padding: 10px 14px 12px; font-size: 14px; line-height: 1.55;
+  }
+  @media (max-width: 980px) {
+    .page-lab.guided main { flex-direction: column; align-items: stretch; }
+    /* fixed height, so the terminal is sized once and never pushed off screen */
+    #guide { order: -1; max-width: none; min-width: 0; height: 30vh; max-height: none; flex: none; }
+    .page-lab.guided #terminal { align-self: flex-start; }
+  }
+  .g-head { display: flex; align-items: center; gap: 10px; color: var(--comment); font-size: 13px; }
+  .g-head::before { content: "#"; }
+  .g-dots { display: flex; flex-wrap: wrap; gap: 3px; flex: 1; }
+  .g-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--line); border: 0; padding: 0; cursor: pointer; }
+  .g-dot.done { background: var(--green); }
+  .g-dot.skipped { background: var(--comment); }
+  .g-dot.current { background: var(--purple); }
+  .g-dot.viewing { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .g-flash { color: var(--green); min-height: 1.4em; font-size: 13px; }
+  #g-intro { color: var(--muted); }
+  #g-title { font-size: 15px; margin: 4px 0 6px; color: var(--pink); }
+  #g-title .state { color: var(--green); font-weight: 400; margin-left: .6ch; }
+  #g-body p, #g-intro p { margin: 0 0 8px; }
+  #g-body ul, #g-body ol { margin: 0 0 8px; padding-left: 2.4ch; }
+  #guide code { color: var(--yellow); }
+  #guide pre {
+    margin: 0 0 8px; padding: 6px 10px; background: var(--bg-deep); border-radius: 3px;
+    border-left: 3px solid var(--purple); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #guide pre code { color: var(--fg); }
+  .g-note { margin: 8px 0; padding: 6px 10px; border-radius: 3px; }
+  .g-where { color: var(--bg); background: var(--yellow); }
+  .g-tip { color: var(--bg); background: var(--cyan); }
+  .g-hint { color: var(--muted); border-left: 3px solid var(--comment); background: var(--bg-deep); }
+  .g-hint::before { content: "hint: "; color: var(--comment); }
+  #g-answer { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; align-items: center; }
+  #g-answer input {
+    flex: 1; min-width: 12ch; font: inherit; color: var(--fg); background: var(--bg-deep);
+    border: 1px solid var(--line); border-radius: 3px; padding: 3px 8px;
+  }
+  #g-answer-msg { flex-basis: 100%; font-size: 13px; }
+  #g-answer-msg.no { color: var(--red); }
+  .g-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .g-actions .key { font-size: 13px; }
+  .g-actions .key.primary { border-color: var(--purple); color: var(--purple); }
+  .g-back { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .g-done-all { color: var(--green); }
 
   /* errors read as command output, with a way out */
   .err { margin: 6px 0; white-space: pre-wrap; }
@@ -171,6 +224,30 @@
 <span class="hint">Pick a lab from <a href="./">all labs</a>, or press reset lab to try again.</span></p>
   </section>
   <div id="terminal" hidden></div>
+  <aside id="guide" hidden aria-label="Lab steps">
+    <div class="g-head"><span id="g-count"></span><span class="g-dots" id="g-dots"></span></div>
+    <div class="g-flash" id="g-flash" aria-live="polite"></div>
+    <div id="g-intro"></div>
+    <article id="g-step">
+      <h2 id="g-title"></h2>
+      <!-- right under the title, so they're seen even when the panel is short -->
+      <p class="g-note g-where" id="g-where" hidden></p>
+      <p class="g-note g-tip" id="g-tip" hidden></p>
+      <div id="g-body"></div>
+      <form id="g-answer" hidden autocomplete="off">
+        <input id="g-answer-input" aria-label="Your answer" placeholder="your answer">
+        <button class="key" type="submit">check</button>
+        <span id="g-answer-msg" aria-live="polite"></span>
+      </form>
+      <div id="g-hints"></div>
+      <div class="g-actions">
+        <button class="key primary" id="g-next" type="button" hidden>next</button>
+        <button class="key" id="g-hint" type="button" hidden>hint</button>
+        <button class="key" id="g-skip" type="button" hidden title="Move on without finishing this step">skip</button>
+      </div>
+      <p class="g-back" id="g-back" hidden></p>
+    </article>
+  </aside>
 </main>
 <footer>
   <!-- EDIT: the project's message (still being workshopped) -->
@@ -252,8 +329,17 @@ function fitTerminal(term)
     document.body.classList.remove("roomy");
     const cs = getComputedStyle(main), bs = getComputedStyle(box);
     const pad = (s, a, b) => parseFloat(s[a]) + parseFloat(s[b]);
-    const availW = main.clientWidth - pad(cs, "paddingLeft", "paddingRight") - pad(bs, "paddingLeft", "paddingRight") - 2;
-    const availH = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - pad(bs, "paddingTop", "paddingBottom") - 2;
+    let availW = main.clientWidth - pad(cs, "paddingLeft", "paddingRight") - pad(bs, "paddingLeft", "paddingRight") - 2;
+    let availH = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - pad(bs, "paddingTop", "paddingBottom") - 2;
+    // Guided steps: beside the terminal it keeps its minimum width; above it
+    // (narrow screens), its height.
+    const guide = $("guide");
+    if(!guide.hidden)
+    {
+        const gap = parseFloat(cs.columnGap) || 0;
+        if(cs.flexDirection === "column") availH -= guide.offsetHeight + gap;
+        else availW -= parseFloat(getComputedStyle(guide).minWidth) + gap;
+    }
     let size = MAX_FONT;
     term.options.fontSize = size;
     for(let i = 0; i < 4; i++)
@@ -268,7 +354,8 @@ function fitTerminal(term)
     // Show the full footer (.more lines) only if it fits in the space the
     // terminal leaves, so it never pushes the terminal smaller.
     const footer = document.querySelector("footer");
-    const spare = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - box.offsetHeight;
+    const spare = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - box.offsetHeight
+        - (!guide.hidden && cs.flexDirection === "column" ? guide.offsetHeight + (parseFloat(cs.rowGap) || 0) : 0);
     const before = footer.offsetHeight;
     document.body.classList.add("roomy");
     const extra = footer.offsetHeight - before;
@@ -396,6 +483,12 @@ async function startLab(name)
     $("reset").hidden = false;
     $("reset").onclick = () => location.reload();   // the snapshot is the clean state
     $("terminal").hidden = false;
+    // Guided steps (labs/NAME/steps.md): the panel takes its room before the
+    // terminal is sized.
+    const stepsSpec = lab.steps
+        ? await fetch(base + lab.steps).then((r) => r.ok ? r.json() : null).catch(() => null)
+        : null;
+    if(stepsSpec) { document.body.classList.add("guided"); $("guide").hidden = false; }
 
     // Our own xterm.js instance, wired to the guest's first serial port (ttyS0)
     // through v86's public API. Size must match the stty size set in the guest.
@@ -440,6 +533,7 @@ async function startLab(name)
         mac_address_translation: net.family === "dhcp",
     });
     window.emulator = emulator;   // handy in DevTools
+    const guide = stepsSpec ? startGuide(stepsSpec, lab, emulator, term) : null;
     // fetch backend: terminal hints (e.g. wttr.in) and the lab's allowlist.
     if(net.device && net.device.relay_url === "fetch")
         LabkitFetch.wrapAdapterWhenCreated(emulator, (a) => LabkitFetch.hookFetch(a, { allow, corsProxy: net.device.cors_proxy }));
@@ -458,7 +552,7 @@ async function startLab(name)
         if(!pending.length) queueMicrotask(() => {
             const text = fromGuest.decode(Uint8Array.from(pending), { stream: true });
             pending = [];
-            if(text) term.write(text);
+            if(text) { term.write(text); if(guide) guide.feed(text); }
         });
         pending.push(byte);
     });
@@ -485,6 +579,135 @@ async function startLab(name)
         setTimeout(() => emulator.serial_send_bytes(0, Uint8Array.of(0)), 300);
         term.focus();
     });
+}
+
+// ---- guided steps panel -------------------------------------------------------------
+// The tracker (steps.js) follows the student's commands; this draws it. "view"
+// is the step on screen: normally the current one, or one the student clicked.
+function startGuide(spec, lab, emulator, term)
+{
+    const decoder = new TextDecoder();
+    const tracker = new LabkitSteps.Tracker(spec, {
+        mainHost: lab.hostname,
+        readFile: async (path) => {
+            try { return decoder.decode(await emulator.read_file(path)); }
+            catch(e) { return null; }
+        },
+        onChange: () => render(),
+    });
+    window.labSteps = tracker;   // handy in DevTools
+    let view = 0, shownHints = 0, flashTimer;
+    const backToTerminal = () => term.focus();
+
+    $("g-intro").innerHTML = spec.intro;
+    const dots = spec.steps.map((s, i) => {
+        const b = document.createElement("button");
+        b.className = "g-dot";
+        b.type = "button";
+        b.title = (i + 1) + ". " + s.title;
+        b.setAttribute("aria-label", "Step " + (i + 1) + ": " + s.title);
+        b.onclick = () => { view = i; shownHints = 0; render(); };
+        $("g-dots").append(b);
+        return b;
+    });
+
+    $("g-next").onclick = () => {
+        if(view === tracker.current) tracker.next(false);
+        else { view = Math.min(view + 1, spec.steps.length - 1); shownHints = 0; render(); }
+        backToTerminal();
+    };
+    $("g-skip").onclick = () => { tracker.next(true); backToTerminal(); };
+    $("g-hint").onclick = () => { shownHints++; render(); };
+    $("g-answer").onsubmit = (e) => {
+        e.preventDefault();
+        const input = $("g-answer-input");
+        if(tracker.answer(input.value)) { input.value = ""; backToTerminal(); }
+        else
+        {
+            $("g-answer-msg").textContent = "Not quite. Check again in the terminal.";
+            $("g-answer-msg").className = "no";
+        }
+    };
+
+    function flash(text)
+    {
+        $("g-flash").textContent = text;
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => { $("g-flash").textContent = ""; }, 4000);
+    }
+
+    let lastCurrent = 0;
+    function render()
+    {
+        const n = spec.steps.length;
+        // A step just finished: follow the student to the next one.
+        if(tracker.current !== lastCurrent)
+        {
+            if(view === lastCurrent || view < tracker.current) { view = Math.min(tracker.current, n - 1); shownHints = 0; }
+            if(tracker.lastDone !== null && !tracker.steps[tracker.lastDone].skipped)
+                flash("\u2713 done: " + spec.steps[tracker.lastDone].title);
+            $("g-answer-msg").textContent = "";
+            lastCurrent = tracker.current;
+        }
+        const finished = tracker.finished;
+        $("g-count").textContent = finished ? "all steps done" : "step " + (tracker.current + 1) + " of " + n;
+        dots.forEach((d, i) => {
+            const st = tracker.steps[i];
+            d.className = "g-dot" + (st.done ? (st.skipped ? " skipped" : " done") : "")
+                + (i === tracker.current ? " current" : "") + (i === view ? " viewing" : "");
+        });
+        $("g-intro").hidden = view !== 0 || !spec.intro;
+
+        const step = spec.steps[view], st = tracker.steps[view];
+        const isCurrent = view === tracker.current;
+        const reading = !step.rules.length && !step.answers.length;
+        const title = $("g-title");
+        title.textContent = (view + 1) + ". " + step.title;
+        if(st.done)
+        {
+            const mark = document.createElement("span");
+            mark.className = "state";
+            mark.textContent = st.skipped ? "(skipped)" : "\u2713";
+            title.append(mark);
+        }
+        $("g-body").innerHTML = step.html;
+
+        $("g-answer").hidden = !(isCurrent && step.answers.length && !st.answered);
+        $("g-where").hidden = !(isCurrent && tracker.where);
+        $("g-where").textContent = tracker.where || "";
+        $("g-tip").hidden = !tracker.tip;
+        $("g-tip").textContent = tracker.tip || "";
+
+        const hints = $("g-hints");
+        hints.textContent = "";
+        step.hints.slice(0, shownHints).forEach((h) => {
+            const p = document.createElement("p");
+            p.className = "g-note g-hint";
+            p.innerHTML = h;
+            hints.append(p);
+        });
+        $("g-hint").hidden = st.done || shownHints >= step.hints.length;
+        $("g-hint").textContent = shownHints ? "another hint" : "hint";
+        $("g-next").hidden = !(isCurrent ? reading : view < n - 1);
+        $("g-next").textContent = isCurrent ? "next" : "next step";
+        $("g-skip").hidden = !isCurrent || reading || finished;
+
+        const back = $("g-back");
+        back.textContent = "";
+        if(!isCurrent && !finished)
+        {
+            const a = document.createElement("a");
+            a.href = "#";
+            a.textContent = "back to step " + (tracker.current + 1);
+            a.onclick = (e) => { e.preventDefault(); view = tracker.current; shownHints = 0; render(); backToTerminal(); };
+            back.append("You're working on step " + (tracker.current + 1) + ". ", a);
+        }
+        else if(finished && isCurrent === false && view === n - 1 && st.done)
+            back.innerHTML = '<span class="g-done-all">\u2713 Every step is done. Nice work.</span>';
+        back.hidden = !back.childNodes.length;
+    }
+    render();
+    return tracker;
 }
 
 function welcomeText(lab, motd)
