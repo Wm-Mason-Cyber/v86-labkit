@@ -10,13 +10,15 @@ List your home folder, then a folder you're not in:
     ls
     ls downloads
 
-done: command ^ls\s+downloads/?$
+where: cwd ~
+done: command ^ls\s+(~/|\./)?downloads/?$
 try: ls
 try: ls downloads
 
 ## Count the downloads
 How many files are in `downloads`? Type the number below.
 
+where: cwd ~
 answer: 11
 answer: eleven
 hint: Count the names `ls downloads` printed. Two rows, side by side.
@@ -25,6 +27,7 @@ try: ls downloads | wc -l
 ## Count the club
 How many files does plain `ls` show in `club`?
 
+where: cwd ~
 answer: 2
 answer: two
 try: ls club | wc -l
@@ -36,13 +39,15 @@ Names that start with a dot are hidden from plain `ls`. Show everything:
 
 `.` means "this folder" and `..` means "the folder above".
 
-done: command ^ls(?=.*\s-\S*[aA]).*\sclub/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*[aA]).*\s(~/|\./)?club/?$
 hint: The flag goes between ls and the folder: ls -a club
 try: ls -a club
 
 ## The code word
 One of club's hidden files holds a code word. Read it with `cat`. What is it?
 
+where: cwd ~
 answer: SPROCKET
 hint: There are two hidden files in club. Try cat on each one: cat club/.minutes
 try: cat club/.minutes
@@ -50,6 +55,7 @@ try: cat club/.minutes
 ## Anything hidden in downloads?
 What's the name of the hidden file in `downloads`?
 
+where: cwd ~
 answer: .download-history
 answer: download-history
 try: ls -a downloads
@@ -57,6 +63,7 @@ try: ls -a downloads
 ## A hidden folder
 There's a hidden **folder** in `projects`. What's it called?
 
+where: cwd ~
 answer: .archive
 answer: archive
 try: ls -a projects
@@ -98,13 +105,15 @@ try: cat /srv/shared/grades.csv
 
     ls -lh downloads
 
-done: command ^ls(?=.*\s-\S*l)(?=.*\s-\S*h).*\sdownloads/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*l)(?=.*\s-\S*h).*\s(~/|\./)?downloads/?$
 hint: Flags combine: -lh is -l and -h together.
 try: ls -lh downloads
 
 ## How big?
 How big is `setup-tool.deb`?
 
+where: cwd ~
 answer: 4.2M
 answer: 4.2
 answer: 4.2 M
@@ -124,19 +133,22 @@ Sort by time, newest first. Then add `-r` to reverse it, oldest first:
     ls -lt downloads
     ls -ltr downloads
 
-done: command ^ls(?=.*\s-\S*t)(?=.*\s-\S*r).*\sdownloads/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*t)(?=.*\s-\S*r).*\s(~/|\./)?downloads/?$
 try: ls -lt downloads
 try: ls -ltr downloads
 
 ## Newest and oldest
 Which file in `downloads` is the **newest**?
 
+where: cwd ~
 answer: notes.txt
 try: ls -lt downloads
 
 ## Last change in club
 What was the very last thing changed in `club`? Careful: hidden files count.
 
+where: cwd ~
 answer: .budget
 answer: budget
 hint: You need two flags: one to show hidden files, one to sort by time.
@@ -150,19 +162,22 @@ Sort by size, biggest first:
 
 It's a capital S.
 
-done: command ^ls(?=.*\s-\S*S).*\sdownloads/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*S).*\s(~/|\./)?downloads/?$
 try: ls -lS downloads
 
 ## Biggest
 What's the biggest file in `downloads`?
 
+where: cwd ~
 answer: setup-tool.deb
 try: ls -lS downloads
 
 ## Biggest last
 Show `downloads` with the biggest file **last** instead of first.
 
-done: command ^ls(?=.*\s-\S*S)(?=.*\s-\S*r).*\sdownloads/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*S)(?=.*\s-\S*r).*\s(~/|\./)?downloads/?$
 hint: Which flag reversed the time order earlier?
 try: ls -lSr downloads
 
@@ -173,12 +188,14 @@ Show every folder inside `projects`, and every folder inside those:
 
 (`tree projects` draws the same thing as a picture.)
 
-done: command ^(ls(?=.*\s-\S*R)|tree).*\sprojects/?$
+where: cwd ~
+done: command ^(ls(?=.*\s-\S*R)|tree).*\s(~/|\./)?projects/?$
 try: ls -R projects
 
 ## The deepest file
 Which file is buried deepest in `projects`? What number is inside it?
 
+where: cwd ~
 answer: 742
 hint: It's four folders down. cat it with its whole path.
 try: cat projects/robot/code/sensors/calibration.txt
@@ -186,14 +203,16 @@ try: cat projects/robot/code/sensors/calibration.txt
 ## Hidden, all the way down
 `ls -R` skipped the hidden folder. Make it show up too.
 
-done: command ^ls(?=.*\s-\S*R)(?=.*\s-\S*[aA]).*\sprojects/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*R)(?=.*\s-\S*[aA]).*\s(~/|\./)?projects/?$
 done: output .archive
 try: ls -aR projects
 
 ## Put flags together
 In **one** command: everything in `club`, hidden files too, newest first, with details.
 
-done: command ^ls(?=.*\s-\S*l)(?=.*\s-\S*[aA])(?=.*\s-\S*t).*\sclub/?$
+where: cwd ~
+done: command ^ls(?=.*\s-\S*l)(?=.*\s-\S*[aA])(?=.*\s-\S*t).*\s(~/|\./)?club/?$
 hint: Three flags: details, all, time.
 try: ls -lat club
 

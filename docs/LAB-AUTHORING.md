@@ -74,7 +74,7 @@ with one of these words (outside code blocks) are settings:
 
 | Line | Meaning |
 | --- | --- |
-| `done: command REGEX` | The last command line matches (JavaScript regex; `^ls\b`). Check several flags in any order with lookaheads: `^ls(?=.*\s-\S*l)(?=.*\s-\S*a)` |
+| `done: command REGEX` | The last command line matches (JavaScript regex; `^ls\b`) **and succeeded** (exit status 0), unless the step also has a `done: output` rule, which is how to ask for an expected failure such as `Permission denied`. Check several flags in any order with lookaheads: `^ls(?=.*\s-\S*l)(?=.*\s-\S*a)` |
 | `done: output TEXT` | The last command's output contains TEXT (colours removed) |
 | `done: success` | The last command exited with status 0 |
 | `done: cwd ~/club` | The student is in that folder |
