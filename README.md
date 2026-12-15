@@ -11,6 +11,7 @@ The only thing you need installed is **Docker** (Linux x86_64 host).
 ./labkit.sh serve          # http://localhost:8000/
 ./labkit.sh run hello 'whoami' 'ls -la' 'sudo -n true || echo no sudo'   # try commands headlessly
 ./labkit.sh check          # smoke test: every built lab restores and runs a command
+./labkit.sh steps hello    # test a lab's guided steps (and recompile them, no rebuild)
 ```
 
 The first build downloads Debian packages and boots each lab once to snapshot it;
@@ -42,7 +43,7 @@ student touches them.
 | `toolchain/` | Build-time container. `ENGINE=npm` (default) uses upstream's prebuilt release; `ENGINE=source ./labkit.sh build` compiles the same commit with Rust + clang + Closure |
 | `images/base/` | i386 Debian: kernel, 9p-root initramfs hook (from upstream), autologin as `student` on the serial console, `man` pages, trimmed kernel modules |
 | `labs/<name>/` | One lab: a `Dockerfile` (users, sudo, files) and `lab.env` (title, RAM, terminal size) |
-| `site/` | The player page (`index.html`: lab list, terminal, Reset) and `fetch-hooks.js` (allowlist, terminal-friendly URLs). No build step, no CDN |
+| `site/` | The player page (`index.html`: lab list, terminal, Reset, steps panel), `fetch-hooks.js` (allowlist, terminal-friendly URLs) and `steps.js` (guided steps). No build step, no CDN |
 | `docs/` | `LAB-AUTHORING.md`, `DECISIONS.md` |
 | `.claude/skills/make-lab/` | Claude Code skill that writes a lab from an idea or a video transcript (see [Make a lab with Claude](#make-a-lab-with-claude)) |
 | `.github/workflows/` | `checks.yml` (quick lint on PRs) and `pages.yml` (build and publish on releases) |
@@ -120,6 +121,7 @@ Copy `labs/hello`. A lab folder holds:
 | `lab.env` | Title, **hostname**, RAM, terminal size, network |
 | `motd.txt` | Welcome text shown above the prompt when the lab opens (also `/etc/motd`) |
 | `README.md` | Notes for teachers: accounts, steps, discussion points |
+| `steps.md` | Optional **guided steps**: a panel beside the terminal that follows what the student types (see below) |
 | `files/` | Whatever the Dockerfile copies in |
 
 ```dockerfile
@@ -143,6 +145,30 @@ deliberately weak; it's a cybersecurity class, and a predictable pattern is
 part of the lesson. See `labs/hello/README.md` for how to explain it to students.
 
 Each lab gets a `README.md` for teachers (accounts, steps, discussion points).
+
+### Guided steps
+
+Add a `steps.md` and the lab page shows the steps one at a time in a panel
+beside the terminal. The panel follows along: when the student runs the right
+command (or prints the right output, or reaches the right folder, user or
+machine) it ticks the step off and shows the next one. It nudges them when
+they're in the wrong place ("this step happens on `server`, you're on
+`workstation`"), shows how to get out of `nano` or `less` while they're in
+it, and can ask for an answer such as a flag. `hello` and `ls-flags` have them.
+
+```markdown
+## Hidden files
+Show everything in club, hidden files too:
+
+    ls -a club
+
+done: command ^ls(?=.*\s-\S*a).*\sclub/?$
+hint: The flag goes between ls and the folder.
+try: ls -a club
+```
+
+`./labkit.sh steps NAME` checks every step by typing its `try:` lines into
+the real lab. Format: `docs/LAB-AUTHORING.md`; how it works: `docs/DECISIONS.md` #11.
 
 ### Labs included
 
@@ -272,6 +298,6 @@ header lists these; the `hello` lab's welcome introduces them.
 
 ## Next steps (not built yet)
 
-1. "X-ray" overlays: the guest emits OSC 777 JSON (cwd, directory listing, "now in nano"), and the page renders a live file tree and a `nano` key guide.
+1. "X-ray" overlays: guided steps already report each command, folder and program; a live file tree beside the terminal could build on the same hook.
 2. PWA manifest and service worker: offline use and `Ctrl+W` going to the terminal on Chromebooks.
 3. Port the terminal-navigation mystery as a lab, plus `labkit run`-based checks for student progress.

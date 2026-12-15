@@ -25,10 +25,11 @@ jobs:
         run: |
           shellcheck -S warning labkit.sh toolchain/bin/labkit-lab toolchain/bin/labkit-site \
             images/base/add-lab-user images/base/lab-machine labs/*/net-check
+          shellcheck -S warning -s bash images/base/labkit-hook.bash
 
       - name: JavaScript syntax
         run: |
-          for f in toolchain/bin/*.mjs site/fetch-hooks.js; do node --check "$f"; done
+          for f in toolchain/bin/*.mjs site/fetch-hooks.js site/steps.js; do node --check "$f"; done
           # the page's inline script
           python3 - <<'PY'
           import re
@@ -44,6 +45,13 @@ jobs:
         run: |
           for env in labs/*/lab.env; do
             bash -c 'set -eu; . "$1"' _ "$env" || { echo "::error file=$env::lab.env doesn't parse"; exit 1; }
+          done
+
+      - name: Guided steps compile
+        run: |
+          for md in labs/*/steps.md; do
+            [ -e "$md" ] || continue
+            node toolchain/bin/labkit-steps.mjs "$md" /tmp/steps.json || exit 1
           done
 
       - name: Workflows (actionlint)

@@ -10,6 +10,7 @@
 <script src="vendor/xterm/xterm.js"></script>
 <script src="engine/libv86.js"></script>
 <script src="fetch-hooks.js"></script>
+<script src="steps.js"></script>
 <style>
   /* Dracula (draculatheme.com), the palette the terminal uses too. */
   :root {
@@ -81,6 +82,78 @@
     border: 1px solid var(--line); border-radius: 4px;
   }
 
+  /* ---- guided steps: a panel beside the terminal (labs with steps.md) -------- */
+  .page-lab.guided main { display: flex; gap: 14px; align-items: flex-start; }
+  .page-lab.guided #terminal { flex: none; }
+  #guide {
+    flex: 1 1 0; min-width: 300px; max-width: 46ch; max-height: 100%; overflow: auto;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+    padding: 10px 14px 12px; font-size: 14px; line-height: 1.55;
+    /* Steps are typed, not copied (see startGuide); the answer box still takes text. */
+    -webkit-user-select: none; user-select: none;
+  }
+  #g-answer input { -webkit-user-select: text; user-select: text; }
+  #guide pre { cursor: text; }
+  @media (max-width: 980px) {
+    .page-lab.guided main { flex-direction: column; align-items: stretch; }
+    /* fixed height, so the terminal is sized once and never pushed off screen */
+    #guide { order: -1; max-width: none; min-width: 0; height: 30vh; max-height: none; flex: none; }
+    .page-lab.guided #terminal { align-self: flex-start; }
+  }
+  .g-head { display: flex; align-items: center; gap: 10px; color: var(--comment); font-size: 13px; }
+  .g-head::before { content: "#"; }
+  .g-dots { display: flex; flex-wrap: wrap; gap: 3px; flex: 1; }
+  .g-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--line); border: 0; padding: 0; cursor: pointer; }
+  .g-dot.done { background: var(--green); }
+  .g-dot.skipped { background: var(--comment); }
+  .g-dot.current { background: var(--purple); }
+  .g-dot.viewing { outline: 2px solid var(--fg); outline-offset: 1px; }
+  #g-intro { color: var(--muted); }
+  #g-title { font-size: 15px; margin: 4px 0 6px; color: var(--pink); }
+  #g-title .state { color: var(--green); font-weight: 400; margin-left: .6ch; }
+  #g-body p, #g-intro p { margin: 0 0 8px; }
+  #g-body ul, #g-body ol { margin: 0 0 8px; padding-left: 2.4ch; }
+  #guide code { color: var(--yellow); }
+  #guide pre {
+    margin: 0 0 8px; padding: 6px 10px; background: var(--bg-deep); border-radius: 3px;
+    border-left: 3px solid var(--purple); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #guide pre code { color: var(--fg); }
+  .g-note { margin: 8px 0; padding: 6px 10px; border-radius: 3px; }
+  .g-where { color: var(--bg); background: var(--yellow); }
+  .g-tip { color: var(--bg); background: var(--cyan); }
+  .g-hint { color: var(--muted); border-left: 3px solid var(--comment); background: var(--bg-deep); }
+  .g-hint::before { content: "hint: "; color: var(--comment); }
+  #g-answer { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; align-items: center; }
+  #g-answer input {
+    flex: 1; min-width: 12ch; font: inherit; color: var(--fg); background: var(--bg-deep);
+    border: 1px solid var(--line); border-radius: 3px; padding: 3px 8px;
+  }
+  .g-ps { color: var(--green); font-weight: 700; }
+  #g-answer-msg { flex-basis: 100%; font-size: 13px; }
+  #g-answer-msg:empty { display: none; }
+  /* A finished step reads like a boot log:  [  OK  ] Finished ... / Starting ... */
+  #g-log {
+    margin: 10px 0 0; padding: 6px 10px; background: var(--bg-deep); border-radius: 3px;
+    font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer;
+  }
+  #g-log:empty { display: none; }
+  #g-log .l-cmd .g-ps { margin-right: 1ch; }
+  .tag-ok b { color: var(--green); }
+  .tag-fail b { color: var(--red); }
+  #g-log .l-start { color: var(--muted); }
+  #g-log .l-target { color: var(--green); font-weight: 700; }
+  #g-log .typing::after { content: "\2588"; color: var(--fg); }
+  .g-dot.just { animation: g-pop .6s ease-out; }
+  @keyframes g-pop {
+    40% { transform: scale(1.7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 35%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) { .g-dot.just { animation: none; } }
+  .g-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .g-actions .key { font-size: 13px; }
+  .g-actions .key.primary { border-color: var(--purple); color: var(--purple); }
+  .g-back { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .g-done-all { color: var(--green); }
   /* ---- toast: a short note over the terminal ("Copied to clipboard") ---------- */
   #terminal { position: relative; }
   .toast {
@@ -199,6 +272,31 @@
 <span class="hint">Pick a lab from <a href="./">all labs</a>, or press reset lab to try again.</span></p>
   </section>
   <div id="terminal" hidden></div>
+  <aside id="guide" hidden aria-label="Lab steps">
+    <div class="g-head"><span id="g-count"></span><span class="g-dots" id="g-dots"></span></div>
+    <div id="g-intro"></div>
+    <article id="g-step">
+      <h2 id="g-title"></h2>
+      <!-- right under the title, so they're seen even when the panel is short -->
+      <p class="g-note g-where" id="g-where" hidden></p>
+      <p class="g-note g-tip" id="g-tip" hidden></p>
+      <div id="g-body"></div>
+      <form id="g-answer" hidden autocomplete="off">
+        <span class="g-ps" aria-hidden="true">answer&gt;</span>
+        <input id="g-answer-input" aria-label="Your answer" placeholder="type it here">
+        <button class="key" type="submit">check</button>
+        <span id="g-answer-msg" aria-live="polite"></span>
+      </form>
+      <div id="g-log" aria-live="polite" title="Click to go on"></div>
+      <div id="g-hints"></div>
+      <div class="g-actions">
+        <button class="key primary" id="g-next" type="button" hidden>next</button>
+        <button class="key" id="g-hint" type="button" hidden>hint</button>
+        <button class="key" id="g-skip" type="button" hidden title="Move on without finishing this step">skip</button>
+      </div>
+      <p class="g-back" id="g-back" hidden></p>
+    </article>
+  </aside>
   <section id="keys-help" hidden aria-label="Keys in this terminal">
     <h2>keys in this terminal</h2>
     <dl>
@@ -292,8 +390,17 @@ function fitTerminal(term)
     document.body.classList.remove("roomy");
     const cs = getComputedStyle(main), bs = getComputedStyle(box);
     const pad = (s, a, b) => parseFloat(s[a]) + parseFloat(s[b]);
-    const availW = main.clientWidth - pad(cs, "paddingLeft", "paddingRight") - pad(bs, "paddingLeft", "paddingRight") - 2;
-    const availH = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - pad(bs, "paddingTop", "paddingBottom") - 2;
+    let availW = main.clientWidth - pad(cs, "paddingLeft", "paddingRight") - pad(bs, "paddingLeft", "paddingRight") - 2;
+    let availH = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - pad(bs, "paddingTop", "paddingBottom") - 2;
+    // Guided steps: beside the terminal it keeps its minimum width; above it
+    // (narrow screens), its height.
+    const guide = $("guide");
+    if(!guide.hidden)
+    {
+        const gap = parseFloat(cs.columnGap) || 0;
+        if(cs.flexDirection === "column") availH -= guide.offsetHeight + gap;
+        else availW -= parseFloat(getComputedStyle(guide).minWidth) + gap;
+    }
     let size = MAX_FONT;
     term.options.fontSize = size;
     for(let i = 0; i < 4; i++)
@@ -308,7 +415,8 @@ function fitTerminal(term)
     // Show the full footer (.more lines) only if it fits in the space the
     // terminal leaves, so it never pushes the terminal smaller.
     const footer = document.querySelector("footer");
-    const spare = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - box.offsetHeight;
+    const spare = main.clientHeight - pad(cs, "paddingTop", "paddingBottom") - box.offsetHeight
+        - (!guide.hidden && cs.flexDirection === "column" ? guide.offsetHeight + (parseFloat(cs.rowGap) || 0) : 0);
     const before = footer.offsetHeight;
     document.body.classList.add("roomy");
     const extra = footer.offsetHeight - before;
@@ -436,6 +544,12 @@ async function startLab(name)
     $("reset").hidden = false;
     $("reset").onclick = () => location.reload();   // the snapshot is the clean state
     $("terminal").hidden = false;
+    // Guided steps (labs/NAME/steps.md): the panel takes its room before the
+    // terminal is sized.
+    const stepsSpec = lab.steps
+        ? await fetch(base + lab.steps).then((r) => r.ok ? r.json() : null).catch(() => null)
+        : null;
+    if(stepsSpec) { document.body.classList.add("guided"); $("guide").hidden = false; }
 
     // Our own xterm.js instance, wired to the guest's first serial port (ttyS0)
     // through v86's public API. Size must match the stty size set in the guest.
@@ -482,6 +596,7 @@ async function startLab(name)
         mac_address_translation: net.family === "dhcp",
     });
     window.emulator = emulator;   // handy in DevTools
+    const guide = stepsSpec ? startGuide(stepsSpec, lab, emulator, term) : null;
     window.term = term;
     // fetch backend: terminal hints (e.g. wttr.in) and the lab's allowlist.
     if(net.device && net.device.relay_url === "fetch")
@@ -501,7 +616,7 @@ async function startLab(name)
         if(!pending.length) queueMicrotask(() => {
             const text = fromGuest.decode(Uint8Array.from(pending), { stream: true });
             pending = [];
-            if(text) term.write(text);
+            if(text) { term.write(text); if(guide) guide.feed(text); }
         });
         pending.push(byte);
     });
@@ -528,6 +643,249 @@ async function startLab(name)
         setTimeout(() => emulator.serial_send_bytes(0, Uint8Array.of(0)), 300);
         term.focus();
     });
+}
+
+// ---- guided steps panel -------------------------------------------------------------
+// The tracker (steps.js) follows the student's commands; this draws it. "view"
+// is the step on screen: normally the current one, or one the student clicked.
+function startGuide(spec, lab, emulator, term)
+{
+    const decoder = new TextDecoder();
+    const tracker = new LabkitSteps.Tracker(spec, {
+        mainHost: lab.hostname,
+        readFile: async (path) => {
+            try { return decoder.decode(await emulator.read_file(path)); }
+            catch(e) { return null; }
+        },
+        onChange: () => render(),
+    });
+    window.labSteps = tracker;   // handy in DevTools
+    let view = 0, shownHints = 0;
+    // While a finished step is "celebrated" the panel stays on it, prints a short
+    // boot-log, then moves to the next step. { step, timer, typing }
+    let celebrating = null;
+    const backToTerminal = () => term.focus();
+
+    $("g-intro").innerHTML = spec.intro;
+    const dots = spec.steps.map((s, i) => {
+        const b = document.createElement("button");
+        b.className = "g-dot";
+        b.type = "button";
+        b.title = (i + 1) + ". " + s.title;
+        b.setAttribute("aria-label", "Step " + (i + 1) + ": " + s.title);
+        b.onclick = () => { view = i; shownHints = 0; render(); };
+        $("g-dots").append(b);
+        return b;
+    });
+
+    $("g-next").onclick = () => {
+        if(celebrating) endCelebration();
+        else if(view === tracker.current) tracker.next(false);
+        else { view = Math.min(view + 1, spec.steps.length - 1); shownHints = 0; render(); }
+        backToTerminal();
+    };
+    $("g-skip").onclick = () => { tracker.next(true); backToTerminal(); };
+    $("g-hint").onclick = () => { shownHints++; render(); };
+    $("g-answer").onsubmit = (e) => {
+        e.preventDefault();
+        const input = $("g-answer-input");
+        const said = input.value.trim();
+        if(!said) return;
+        if(tracker.answer(said)) { input.value = ""; backToTerminal(); }
+        else
+        {
+            const msg = $("g-answer-msg");
+            msg.textContent = "";
+            msg.append(logTag("fail", "FAILED"), " \u201c" + said + "\u201d isn't it. Look again in the terminal.");
+            input.select();
+        }
+    };
+    $("g-log").onclick = () => { if(celebrating) { endCelebration(); backToTerminal(); } };
+
+    // Commands in the steps are for typing, not copying: typing them is how they
+    // stick. The panel can't be selected (CSS); copy/cut/drag are refused too, and
+    // reaching for a command sends the student to the terminal with a reminder.
+    const TYPE_IT = "Type it in yourself: that's how commands stick. (The steps can't be copied.)";
+    const guideEl = $("guide");
+    const inAnswer = (e) => e.target.closest && e.target.closest("#g-answer");
+    for(const type of ["copy", "cut", "dragstart"])
+        guideEl.addEventListener(type, (e) => { if(!inAnswer(e)) { e.preventDefault(); toast(TYPE_IT); } });
+    guideEl.addEventListener("pointerdown", (e) => {
+        if(e.target.closest("pre, code") && !inAnswer(e)) { e.preventDefault(); toast(TYPE_IT); backToTerminal(); }
+    });
+    const note = document.createElement("p");
+    note.textContent = "Commands in the steps panel can't be copied: type them in.";
+    $("keys-help").append(note);
+
+    // "[  OK  ]" / "[FAILED]", systemd style: brackets plain, the word coloured.
+    function logTag(kind, word)
+    {
+        const t = document.createElement("span");
+        t.className = "tag-" + kind;
+        const b = document.createElement("b");
+        b.textContent = word;
+        t.append("[", b, "]");
+        return t;
+    }
+
+    function celebrate(i)
+    {
+        if(celebrating) { clearTimeout(celebrating.timer); clearInterval(celebrating.typing); }
+        const st = tracker.steps[i], step = spec.steps[i];
+        celebrating = { step: i };
+        view = i;
+        shownHints = 0;
+        const log = $("g-log");
+        log.textContent = "";
+        const lines = [];   // [element, text typed into it]
+        const line = (cls, ...parts) => {
+            const div = document.createElement("div");
+            div.className = cls;
+            const text = document.createElement("span");
+            div.append(...parts, text);
+            log.append(div);
+            return text;
+        };
+        const proof = st.answer != null ? "answer " + st.answer : st.command;
+        if(proof)
+        {
+            const ps = document.createElement("span");
+            ps.className = "g-ps";
+            ps.textContent = "$";
+            lines.push([line("l-cmd", ps), proof]);
+        }
+        lines.push([line("l-ok", logTag("ok", "  OK  "), " "), "Finished " + step.title + "."]);
+        if(tracker.finished) lines.push([line("l-target"), "Reached target Lab complete."]);
+        else lines.push([line("l-start"), "         Starting " + spec.steps[tracker.current].title + "..."]);
+        log.querySelectorAll("div").forEach((d) => { d.hidden = true; });
+
+        // Type it out a line at a time (all at once with reduced motion).
+        const hold = tracker.finished ? null : 1400;
+        const done = () => { if(hold !== null) celebrating.timer = setTimeout(endCelebration, hold); };
+        if(reduceMotion)
+        {
+            for(const [el, text] of lines) { el.textContent = text; el.parentNode.hidden = false; }
+            done();
+            return;
+        }
+        let li = 0, ci = 0;
+        celebrating.typing = setInterval(() => {
+            const [el, text] = lines[li];
+            el.parentNode.hidden = false;
+            el.classList.add("typing");
+            ci = Math.min(ci + 2, text.length);
+            el.textContent = text.slice(0, ci);
+            if(ci >= text.length)
+            {
+                el.classList.remove("typing");
+                li++; ci = 0;
+                if(li >= lines.length) { clearInterval(celebrating.typing); done(); }
+            }
+        }, 12);
+        log.scrollIntoView({ block: "nearest" });
+    }
+
+    function endCelebration()
+    {
+        if(!celebrating) return;
+        clearTimeout(celebrating.timer);
+        clearInterval(celebrating.typing);
+        celebrating = null;
+        if(!tracker.finished) { $("g-log").textContent = ""; view = tracker.current; }
+        render();
+    }
+
+    let lastCurrent = 0;
+    function render()
+    {
+        const n = spec.steps.length;
+        // A step just finished: follow the student to the next one.
+        if(tracker.current !== lastCurrent)
+        {
+            const was = lastCurrent, justDone = tracker.lastDone;
+            lastCurrent = tracker.current;
+            $("g-answer-msg").textContent = "";
+            const following = view === was || view < tracker.current || celebrating;
+            if(following && justDone !== null && !tracker.steps[justDone].skipped)
+            {
+                celebrate(justDone);
+                const dot = dots[justDone];
+                dot.classList.remove("just");
+                void dot.offsetWidth;   // restart the animation
+                setTimeout(() => dot.classList.add("just"), 0);
+                dot.onanimationend = () => dot.classList.remove("just");
+            }
+            else if(following) { if(celebrating) endCelebration(); view = Math.min(tracker.current, n - 1); shownHints = 0; }
+        }
+        const finished = tracker.finished;
+        $("g-count").textContent = finished ? "all steps done" : "step " + (tracker.current + 1) + " of " + n;
+        dots.forEach((d, i) => {
+            const st = tracker.steps[i];
+            d.className = "g-dot" + (st.done ? (st.skipped ? " skipped" : " done") : "")
+                + (i === tracker.current ? " current" : "") + (i === view ? " viewing" : "")
+                + (d.classList.contains("just") ? " just" : "");
+        });
+        $("g-intro").hidden = view !== 0 || !spec.intro;
+
+        const step = spec.steps[view], st = tracker.steps[view];
+        const isCurrent = view === tracker.current;
+        const reading = !step.rules.length && !step.answers.length;
+        const title = $("g-title");
+        title.textContent = (view + 1) + ". " + step.title;
+        if(st.done)
+        {
+            const mark = document.createElement("span");
+            mark.className = "state";
+            mark.textContent = st.skipped ? "(skipped)" : "\u2713";
+            title.append(mark);
+        }
+        $("g-body").innerHTML = step.html;
+
+        $("g-answer").hidden = !(isCurrent && step.answers.length && !st.answered);
+        $("g-where").hidden = !(isCurrent && tracker.where) || !!celebrating;
+        $("g-log").hidden = !(celebrating && view === celebrating.step);
+        $("g-where").textContent = tracker.where || "";
+        $("g-tip").hidden = !tracker.tip;
+        $("g-tip").textContent = tracker.tip || "";
+
+        const hints = $("g-hints");
+        hints.textContent = "";
+        step.hints.slice(0, shownHints).forEach((h) => {
+            const p = document.createElement("p");
+            p.className = "g-note g-hint";
+            p.innerHTML = h;
+            hints.append(p);
+        });
+        $("g-hint").hidden = st.done || shownHints >= step.hints.length;
+        $("g-hint").textContent = shownHints ? "another hint" : "hint";
+        if(celebrating)
+        {
+            $("g-next").hidden = finished;
+            $("g-next").textContent = "continue \u25b8";
+        }
+        else
+        {
+            $("g-next").hidden = !(isCurrent ? reading : view < n - 1);
+            $("g-next").textContent = isCurrent ? "next" : "next step";
+        }
+        $("g-skip").hidden = !isCurrent || reading || finished || !!celebrating;
+
+        const back = $("g-back");
+        back.textContent = "";
+        if(!isCurrent && !finished && !celebrating)
+        {
+            const a = document.createElement("a");
+            a.href = "#";
+            a.textContent = "back to step " + (tracker.current + 1);
+            a.onclick = (e) => { e.preventDefault(); view = tracker.current; shownHints = 0; render(); backToTerminal(); };
+            back.append("You're working on step " + (tracker.current + 1) + ". ", a);
+        }
+        else if(finished && isCurrent === false && view === n - 1 && st.done)
+            back.innerHTML = '<span class="g-done-all">\u2713 Every step is done. Nice work.</span>';
+        back.hidden = !back.childNodes.length;
+    }
+    render();
+    return tracker;
 }
 
 // ---- copy and paste --------------------------------------------------------------

@@ -60,8 +60,11 @@ node "$BIN/labkit-snapshot.mjs" --fs "$WORK/fs.json" --flat "$FLAT" \
     --out "$OUT/state.bin.zst" --memory "$MEMORY_MB" --vga-memory "$VGA_MEMORY_MB" \
     --hostname "$LAB_HOSTNAME" ${LABKIT_QUIET:+--quiet}
 
-rm -f "$OUT/motd.txt"
+rm -f "$OUT/motd.txt" "$OUT/steps.json"
 if [ -f "$MOTD" ]; then cp "$MOTD" "$OUT/motd.txt"; fi
+# Guided steps for the page's side panel (optional; see docs/LAB-AUTHORING.md).
+STEPS="$ROOT/labs/$LAB/steps.md"
+if [ -f "$STEPS" ]; then node "$BIN/labkit-steps.mjs" "$STEPS" "$OUT/steps.json"; fi
 
 LAB="$LAB" TITLE="$TITLE" DESCRIPTION="$DESCRIPTION" MEMORY_MB="$MEMORY_MB" \
 VGA_MEMORY_MB="$VGA_MEMORY_MB" COLS="$COLS" ROWS="$ROWS" NETWORK="$NETWORK" \
@@ -77,6 +80,7 @@ json.dump({
     "network": e["NETWORK"], "hostname": e["HOST"],
     "allow": e["ALLOW"].split() or None,
     "motd": "motd.txt" if os.path.exists(os.path.join(out, "motd.txt")) else None,
+    "steps": "steps.json" if os.path.exists(os.path.join(out, "steps.json")) else None,
     "state": "state.bin.zst",
     "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
 }, open(sys.argv[1], "w"), indent=2)
