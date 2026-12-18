@@ -24,6 +24,7 @@ List the files in this folder:
 
     ls
 
+where: cwd ~
 done: command ^ls$
 try: ls
 
@@ -34,6 +35,7 @@ Plain `ls` skips some files. Ask for **all** of them:
 
 What showed up that wasn't there before?
 
+where: cwd ~
 done: command ^ls\s+(-\S*a|--all)
 done: output .hidden_note
 hint: The -a goes after ls, with a space between: ls -a
@@ -44,6 +46,7 @@ Files whose names start with a dot are hidden. Read this one with `cat`:
 
     cat .hidden_note
 
+where: cwd ~
 done: command ^cat\s+(\./)?\.hidden_note
 hint: Don't forget the dot at the start of the name.
 try: cat .hidden_note

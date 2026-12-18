@@ -132,12 +132,18 @@ Conventions that matter:
   snapshot's clock starts at build time.
 - In `steps.md`, give **every** checked step `try:` lines that complete it
   (the exact solution commands; a password prompt takes the next `try:`).
-  Prefer `done: command` for "run this" steps, `done: output` when the proof is
-  what appears, `answer:` for practice questions, and `where:` whenever a step
-  needs a particular machine, user or folder. Command regexes should accept
-  flags in any order and separate (`-l -a`) or combined (`-la`): use lookaheads
-  as in `labs/ls-flags/steps.md`. For answer steps, the `try:` output must
-  contain the answer literally (count with `| wc -l` rather than by eye).
+  Prefer `done: command` for "run this" steps, `done: output` when the proof
+  is what appears, `answer:` for practice questions, and `where:` whenever a
+  step needs a particular machine, user or folder. Any step whose commands use
+  a relative path (`ls club`, `cat notes.txt`) assumes a folder: give it
+  `where: cwd ~` (or that folder), so a student who wandered off is told.
+  Command regexes should accept flags in any order and separate (`-l -a`) or
+  combined (`-la`): use lookaheads as in `labs/ls-flags/steps.md`. Accept the
+  same folder written as `~/club` or `./club` too: `\s(~/|\./)?club/?$`. A
+  matching command only counts if it succeeded, so a step that expects an
+  error needs `done: output` with the error text. For answer steps, the `try:`
+  output must contain the answer literally (count with `| wc -l` rather than
+  by eye).
 - Scripts you add must be executable (`chmod +x` in the Dockerfile or
   `COPY --chmod=755`).
 

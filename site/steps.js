@@ -186,6 +186,12 @@ class Tracker
     async _rulesHold(rules, last)
     {
         const here = this.here;
+        // A command that matches but fails (ls -a club from the wrong folder)
+        // doesn't count, unless an output rule says what to see: that's how a
+        // step asks for an expected failure ("Permission denied").
+        if(last && last.status !== 0 && rules.some(r => r.kind === "command")
+           && !rules.some(r => r.kind === "output"))
+            return false;
         for(const r of rules)
         {
             let ok = false;
